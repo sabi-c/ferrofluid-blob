@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Ferrofluid Blob</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@500;600;700&family=JetBrains+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+:root{--void:#050507;--surface:#0c0c10;--border:#1a1a22;--border-subtle:#12121a;--text-primary:#d4d4dc;--text-secondary:#7a7a8a;--text-dim:#44445a;--text-ghost:#2a2a3a;--accent-blue:#3a6b9f;--accent-amber:#9f8a5a}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'JetBrains Mono',monospace;background:var(--void);color:var(--text-primary);height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;-webkit-text-size-adjust:100%}
+.header{text-align:center;padding:24px 16px 8px;flex-shrink:0}
+.header h1{font-family:'Syne',sans-serif;font-size:13px;font-weight:600;letter-spacing:0.15em;text-transform:uppercase;color:var(--text-dim)}
+.observatory{flex-shrink:0;display:flex;flex-direction:column;align-items:center;padding:20px 0 12px;position:relative}
+.observatory::before{content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:260px;height:260px;border-radius:50%;border:1px solid var(--border-subtle);opacity:0.3;animation:ringPulse 8s ease-in-out infinite}
+@keyframes ringPulse{0%,100%{opacity:.12;transform:translate(-50%,-50%) scale(1)}50%{opacity:.3;transform:translate(-50%,-50%) scale(1.02)}}
+.blob-glow{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,rgba(200,200,240,.05) 0%,rgba(200,200,240,.02) 40%,transparent 70%);pointer-events:none;animation:glowBreath 6s ease-in-out infinite}
+@keyframes glowBreath{0%,100%{opacity:.5;transform:translate(-50%,-50%) scale(1)}50%{opacity:1;transform:translate(-50%,-50%) scale(1.04)}}
+canvas{width:220px;height:220px;border-radius:50%;image-rendering:pixelated;position:relative;z-index:2}
+.expr-label{font-size:10px;font-weight:300;letter-spacing:0.12em;text-transform:uppercase;color:var(--text-dim);margin-top:10px;padding:3px 12px;border-radius:4px;background:var(--surface);border:1px solid var(--border-subtle);z-index:2}
+.controls{flex:1;overflow-y:auto;padding:12px 16px;border-top:1px solid var(--border-subtle)}
+.section-title{font-size:9px;font-weight:500;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:10px 0 6px}
+.btn-grid{display:flex;flex-wrap:wrap;gap:4px}
+.btn{font-family:'JetBrains Mono',monospace;font-size:9px;padding:6px 10px;border-radius:4px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;transition:all .15s;min-height:36px}
+.btn:hover{background:var(--surface);border-color:var(--text-dim)}
+.btn:active,.btn.active{background:var(--accent-blue);color:#fff;border-color:var(--accent-blue)}
+@media(max-width:480px){canvas{width:180px;height:180px}.header{padding:16px 12px 4px}}
+</style>
+</head>
+<body>
+<div class="header"><h1>Ferrofluid Blob</h1></div>
+<div class="observatory">
+  <div class="blob-glow"></div>
+  <canvas id="blob" width="128" height="128"></canvas>
+  <div class="expr-label" id="exprLabel">idle</div>
+</div>
+<div class="controls">
+  <div class="section-title">Expressions</div>
+  <div class="btn-grid" id="exprGrid"></div>
+  <div class="section-title">Gestures</div>
+  <div class="btn-grid" id="gestGrid"></div>
+</div>
+
+<script>
+const cv=document.getElementById('blob');
+cv.width=128;cv.height=128;
+const ctx=cv.getContext('2d');
+let bt=0;
+
+const R={scale:1,offsetX:0,offsetY:0,squishX:1,squishY:1,orbitSpeed:.3,breathAmt:2,breathSpeed:.25,spikeCount:4,spikeLength:.08,spikeSpeed:.3,baseRadius:22,spread:16,tScale:1,tOffsetY:0,tSquishX:1,tSquishY:1,tOrbitSpeed:.3,tBreathAmt:2,tBreathSpeed:.25,tSpikeCount:4,tSpikeLength:.08,tSpikeSpeed:.3,impulseY:0,impulseScale:0,impulseX:0,expr:'idle'};
+const sph=Array.from({length:20},()=>Math.random()*Math.PI*2);
+
+const EXPR={
+idle:{scale:1,offY:0,sqX:1,sqY:1,orbit:.3,breath:2,bSpd:.25,spk:4,sLen:.08,sSpd:.3},
+listening:{scale:1.02,offY:-1,sqX:1,sqY:1.02,orbit:.25,breath:2,bSpd:.2,spk:4,sLen:.06,sSpd:.2},
+speaking:{scale:1.04,offY:0,sqX:1,sqY:1,orbit:.4,breath:3,bSpd:.3,spk:5,sLen:.1,sSpd:.35},
+thinking:{scale:1,offY:0,sqX:1,sqY:1,orbit:.5,breath:2.5,bSpd:.3,spk:6,sLen:.12,sSpd:.4},
+curious:{scale:1,offY:-1,sqX:.96,sqY:1.04,orbit:.45,breath:2.8,bSpd:.3,spk:5,sLen:.1,sSpd:.35},
+happy:{scale:1.05,offY:-1,sqX:1,sqY:1,orbit:.4,breath:3.5,bSpd:.3,spk:6,sLen:.12,sSpd:.3},
+excited:{scale:1.08,offY:-2,sqX:1,sqY:1,orbit:.7,breath:4,bSpd:.4,spk:10,sLen:.2,sSpd:.6},
+calm:{scale:1,offY:.5,sqX:1.01,sqY:.99,orbit:.2,breath:1.5,bSpd:.15,spk:3,sLen:.06,sSpd:.15},
+content:{scale:1,offY:0,sqX:1.01,sqY:.99,orbit:.3,breath:2,bSpd:.2,spk:3,sLen:.06,sSpd:.2},
+sad:{scale:.96,offY:2,sqX:1.04,sqY:.94,orbit:.15,breath:1.5,bSpd:.12,spk:2,sLen:.04,sSpd:.1},
+nervous:{scale:.98,offY:0,sqX:1,sqY:1,orbit:.8,breath:4,bSpd:.5,spk:8,sLen:.15,sSpd:.8},
+surprised:{scale:1.12,offY:-2,sqX:.96,sqY:1.08,orbit:.3,breath:3,bSpd:.25,spk:8,sLen:.18,sSpd:.5},
+greeting:{scale:1.06,offY:-1,sqX:1,sqY:1,orbit:.5,breath:3.5,bSpd:.3,spk:6,sLen:.12,sSpd:.4},
+error:{scale:1,offY:0,sqX:1,sqY:1,orbit:1.5,breath:1,bSpd:.5,spk:12,sLen:.25,sSpd:1.5},
+sleeping:{scale:.94,offY:3,sqX:1.06,sqY:.9,orbit:.08,breath:1,bSpd:.08,spk:0,sLen:0,sSpd:0},
+processing:{scale:1,offY:0,sqX:1,sqY:1,orbit:.9,breath:2,bSpd:.4,spk:8,sLen:.1,sSpd:1},
+frustrated:{scale:.97,offY:1,sqX:1,sqY:1,orbit:1.2,breath:1.5,bSpd:.4,spk:10,sLen:.18,sSpd:1},
+confused:{scale:.98,offY:0,sqX:1,sqY:1,orbit:.7,breath:3,bSpd:.4,spk:7,sLen:.14,sSpd:.7},
+done:{scale:1,offY:0,sqX:1,sqY:1,orbit:.3,breath:2,bSpd:.2,spk:3,sLen:.06,sSpd:.2},
+agreement:{scale:1,offY:0,sqX:1,sqY:1,orbit:.35,breath:2.5,bSpd:.25,spk:4,sLen:.08,sSpd:.3},
+acknowledgment:{scale:1.01,offY:0,sqX:1,sqY:1,orbit:.35,breath:2.5,bSpd:.25,spk:4,sLen:.08,sSpd:.3},
+};
+
+const GFX={nod:{y:3,s:-.02,burst:0},shake:{y:0,s:0,burst:0,xOsc:4},bounce:{y:-5,s:.06,burst:3},surprise:{y:-3,s:.12,burst:5},droop:{y:4,s:-.05,burst:0},wiggle:{y:0,s:0,burst:0,xOsc:3},pulse:{y:-1.5,s:.08,burst:2},spin:{y:0,s:.04,burst:1},squish:{y:1.5,s:-.04,burst:0},peek:{y:-1,s:0,burst:0,xOsc:2}};
+
+function setExpr(e){
+  R.expr=e;const v=EXPR[e]||EXPR.idle;
+  R.tScale=v.scale;R.tOffsetY=v.offY;R.tSquishX=v.sqX;R.tSquishY=v.sqY;
+  R.tOrbitSpeed=v.orbit;R.tBreathAmt=v.breath;R.tBreathSpeed=v.bSpd;
+  R.tSpikeCount=v.spk;R.tSpikeLength=v.sLen;R.tSpikeSpeed=v.sSpd;
+  document.getElementById('exprLabel').textContent=e;
+  document.querySelectorAll('.btn.expr').forEach(b=>b.classList.toggle('active',b.textContent===e));
+}
+
+function doGesture(g){
+  const fx=GFX[g];if(!fx)return;
+  R.impulseY+=fx.y;R.impulseScale+=fx.s;
+  if(fx.xOsc)R.impulseX+=fx.xOsc;
+  if(fx.burst>0){R.tSpikeCount=Math.min(16,R.tSpikeCount+fx.burst);R.tSpikeLength*=1.3;setTimeout(()=>setExpr(R.expr),500);}
+}
+
+// Build buttons
+const exprGrid=document.getElementById('exprGrid');
+Object.keys(EXPR).forEach(e=>{const b=document.createElement('button');b.className='btn expr';b.textContent=e;b.onclick=()=>setExpr(e);exprGrid.appendChild(b);});
+const gestGrid=document.getElementById('gestGrid');
+Object.keys(GFX).forEach(g=>{const b=document.createElement('button');b.className='btn';b.textContent=g;b.onclick=()=>doGesture(g);gestGrid.appendChild(b);});
+
+// Boot converge
+let bootPhase='converge',bootTime=0,bootBlobs=[];
+for(let i=0;i<8;i++){const a=Math.random()*Math.PI*2,d=40+Math.random()*50;bootBlobs.push({x:64+Math.cos(a)*d,y:64+Math.sin(a)*d,r:3+Math.random()*6,vx:(Math.random()-.5)*2,vy:(Math.random()-.5)*2,phase:Math.random()*Math.PI*2});}
+
+function render(){
+  const dt=.016;bt+=.02;const W=128,H=128;
+
+  if(bootPhase!=='idle'){
+    bootTime+=dt;const t=Math.min(1,bootTime/2.5),cx=64,cy=64;
+    const pull=t*t*3;
+    bootBlobs.forEach(b=>{const dx=cx-b.x,dy=cy-b.y,dist=Math.sqrt(dx*dx+dy*dy),sp=Math.max(0,1-t*1.5)*.8;b.vx=b.vx*.95+(dx*pull*.02+(-dy/(dist+1))*sp);b.vy=b.vy*.95+(dy*pull*.02+(dx/(dist+1))*sp);b.vx+=Math.sin(bootTime*3+b.phase)*.15*(1-t);b.vy+=Math.cos(bootTime*2.3+b.phase*1.3)*.15*(1-t);b.x+=b.vx*dt*30;b.y+=b.vy*dt*30;b.r=(3+Math.random()*.5)*(1-t)+(8+Math.sin(b.phase)*3)*t;});
+    const img=ctx.createImageData(W,H),p=img.data;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){let f=0;for(const b of bootBlobs){const dx=x-b.x,dy=y-b.y;f+=(b.r*b.r)/(dx*dx+dy*dy+1);}const idx=(y*W+x)*4;if(f>=1){const br=Math.min(255,200+(f-1)*25);p[idx]=br;p[idx+1]=br;p[idx+2]=br+3;p[idx+3]=255;}else if(f>=.5){const g=((f-.5)/.5)*50|0;p[idx]=g;p[idx+1]=g;p[idx+2]=g+2;p[idx+3]=255;}}
+    ctx.putImageData(img,0,0);
+    if(t>=1){bootPhase='idle';R.impulseScale=.15;R.impulseY=-2;document.getElementById('exprLabel').textContent='idle';}
+    requestAnimationFrame(render);return;
+  }
+
+  const decay=Math.exp(-.693*dt/.2);
+  R.scale=R.scale*decay+R.tScale*(1-decay)+R.impulseScale;
+  R.offsetY=R.offsetY*decay+R.tOffsetY*(1-decay)+R.impulseY;
+  R.offsetX=(R.offsetX||0)*.9+R.impulseX*.1;
+  R.squishX=R.squishX*decay+R.tSquishX*(1-decay);
+  R.squishY=R.squishY*decay+R.tSquishY*(1-decay);
+  R.orbitSpeed=R.orbitSpeed*.96+R.tOrbitSpeed*.04;
+  R.breathAmt=R.breathAmt*.96+R.tBreathAmt*.04;
+  R.breathSpeed=R.breathSpeed*.96+R.tBreathSpeed*.04;
+  R.spikeCount=R.spikeCount*.93+R.tSpikeCount*.07;
+  R.spikeLength=R.spikeLength*.93+R.tSpikeLength*.07;
+  R.spikeSpeed=R.spikeSpeed*.96+R.tSpikeSpeed*.04;
+  R.impulseY*=.88;R.impulseScale*=.88;R.impulseX*=.85;
+  if(Math.abs(R.impulseY)<.005)R.impulseY=0;
+  if(Math.abs(R.impulseScale)<.0005)R.impulseScale=0;
+  if(Math.abs(R.impulseX)<.01)R.impulseX=0;
+
+  const bp=(bt*R.breathSpeed)%1;
+  const breath=bp<.4?Math.sin(bp/.4*Math.PI*.5):Math.cos((bp-.4)/.6*Math.PI*.5);
+  const bS=1+breath*R.breathAmt*.01;
+  const ccx=W/2+R.offsetX,ccy=H/2+R.offsetY;
+  const nB=4,ox=new Float32Array(nB),oy=new Float32Array(nB),orsq=new Float32Array(nB);
+  for(let i=0;i<nB;i++){const a=bt*R.orbitSpeed+i*(Math.PI*2/nB),sp=R.spread*R.scale;ox[i]=ccx+Math.cos(a)*sp+Math.sin(bt*.5+i)*3;oy[i]=ccy+Math.sin(a)*sp+Math.cos(bt*.4+i)*3;const r=(10+Math.sin(bt*.8+i*1.5)*R.breathAmt)*R.scale*bS;orsq[i]=r*r;}
+  const r0=R.baseRadius*R.scale*bS,r0sq=r0*r0;
+  const sN=Math.round(R.spikeCount),sdx=new Float32Array(sN),sdy=new Float32Array(sN),sln=new Float32Array(sN);
+  for(let i=0;i<sN;i++){const a=(i/sN)*Math.PI*2+bt*R.spikeSpeed+(sph[i]||0);sdx[i]=Math.cos(a);sdy[i]=Math.sin(a);sln[i]=R.spikeLength*(.7+.3*Math.sin(bt*2+i*1.1));}
+  const sW=.993,sqX=R.squishX,sqY=R.squishY;
+  const img=ctx.createImageData(W,H),p=img.data;
+  for(let y=0;y<H;y++){for(let x=0;x<W;x++){const px=ccx+(x-ccx)/sqX,py=ccy+(y-ccy)/sqY;const dx0=px-ccx,dy0=py-ccy,d0sq=dx0*dx0+dy0*dy0;let f=r0sq/(d0sq+1);for(let i=0;i<nB;i++){const dx=px-ox[i],dy=py-oy[i];f+=orsq[i]/(dx*dx+dy*dy+1);}if(sN>0&&f>.55){const inv=1/(Math.sqrt(d0sq)+.001),nx=dx0*inv,ny=dy0*inv;for(let s=0;s<sN;s++){const dot=nx*sdx[s]+ny*sdy[s];if(dot>sW){const sh=(dot-sW)/(1-sW);f+=sh*sh*sln[s]*40*inv;}}}const idx=(y*W+x)*4;if(f>=1){const br=Math.min(255,205+(f-1)*25);p[idx]=br;p[idx+1]=br;p[idx+2]=br+3;p[idx+3]=255;}else if(f>=.55){const v=(f-.55)/.45,g=v*v*45|0;p[idx]=g;p[idx+1]=g;p[idx+2]=g+2;p[idx+3]=255;}}}
+  ctx.putImageData(img,0,0);
+  requestAnimationFrame(render);
+}
+render();
+
+// Idle micro-gestures
+setInterval(()=>{if(R.expr==='idle'||R.expr==='calm'||R.expr==='content'){const exprs=['content','calm','curious','idle'];setExpr(exprs[Math.random()*exprs.length|0]);if(Math.random()<.3)doGesture(Math.random()<.5?'pulse':'wiggle');}},12000);
+</script>
+</body>
+</html>
