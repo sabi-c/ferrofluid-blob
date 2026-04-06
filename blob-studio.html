@@ -1,0 +1,2738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Blob Studio</title>
+<style>
+  :root {
+    --void:    #08090a;
+    --surface: #0f1012;
+    --raised:  #16171a;
+    --border:  #252729;
+    --dim:     #6b6f76;
+    --text:    #e5e5e7;
+    --sub:     #b0b3b8;
+    --amber:   #f5a623;
+    --green:   #34d399;
+    --blue:    #60a5fa;
+    --violet:  #a78bfa;
+    --rose:    #fb7185;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { background:var(--void); color:var(--text); font-family:system-ui,sans-serif;
+               min-height:100vh; overscroll-behavior:none; }
+
+  /* ── Header ── */
+  .hdr { display:flex; align-items:center; justify-content:space-between;
+         padding:12px 14px 10px; border-bottom:1px solid var(--border); }
+  .hdr-title { font:700 15px/1 system-ui; letter-spacing:-.02em; }
+  .hdr-title span { color:var(--amber); }
+  .ws-dot { width:7px; height:7px; border-radius:50%; background:var(--rose);
+            transition:background .3s; flex-shrink:0; }
+  .ws-dot.ok { background:var(--green); }
+
+  /* ── Preview ── */
+  .preview-wrap { display:flex; justify-content:center; padding:12px 0 8px;
+                  background:var(--surface); border-bottom:1px solid var(--border);
+                  position:sticky; top:0; z-index:10; }
+  #preview-canvas { width:160px; height:160px; display:block; }
+
+  /* ── State row ── */
+  .state-row { display:flex; gap:6px; padding:10px 12px;
+               overflow-x:auto; -webkit-overflow-scrolling:touch;
+               scrollbar-width:none; border-bottom:1px solid var(--border); }
+  .state-row::-webkit-scrollbar { display:none; }
+  .state-btn { flex-shrink:0; padding:6px 12px; border-radius:20px; border:1px solid var(--border);
+               font:500 11px/1 system-ui; color:var(--sub); background:transparent;
+               cursor:pointer; transition:all .15s; white-space:nowrap; }
+  .state-btn.active { background:var(--amber); color:#000; border-color:var(--amber); }
+
+  /* ── Preset accordion panel ── */
+  #preset-panel { border-bottom:1px solid var(--border); }
+  .pcat { border-bottom:1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+  .pcat:last-child { border-bottom:none; }
+  .pcat-hdr { display:flex; align-items:center; gap:7px; padding:7px 12px;
+              cursor:pointer; user-select:none; }
+  .pcat-hdr:hover { background:var(--raised); }
+  .pcat-dot   { font:600 11px/1 system-ui; color:var(--amber); width:14px; text-align:center; flex-shrink:0; }
+  .pcat-name  { font:600 10px/1 system-ui; letter-spacing:.07em; color:var(--dim); flex:1; }
+  .pcat-count { font:400 10px/1 monospace; color:var(--border); min-width:16px; text-align:right; }
+  .pcat-chevron { font:400 11px/1 system-ui; color:var(--border); transition:transform .2s; margin-left:2px; }
+  .pcat.open .pcat-chevron { transform:rotate(180deg); }
+  .pcat-body  { display:none; }
+  .pcat.open .pcat-body { display:block; }
+  /* Horizontal chip scroll row inside each accordion section */
+  .pcat-chips { display:flex; gap:6px; padding:4px 12px 8px;
+                overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none;
+                -webkit-mask-image:linear-gradient(to right,black 88%,transparent 100%);
+                mask-image:linear-gradient(to right,black 88%,transparent 100%); }
+  .pcat-chips::-webkit-scrollbar { display:none; }
+  .preset-btn { flex-shrink:0; padding:5px 10px; border-radius:6px; border:1px solid var(--border);
+                font:400 10px/1 system-ui; color:var(--dim); background:transparent;
+                cursor:pointer; transition:all .15s; white-space:nowrap; }
+  /* When a delete button follows, square off right edge of the preset button */
+  .preset-btn:has(+ .preset-del) { border-radius:6px 0 0 6px; }
+  .preset-btn.active { border-color:var(--violet); color:var(--violet); }
+  .preset-btn:active { background:var(--raised); }
+
+  /* ── Speed knob ── */
+  .speed-row { display:flex; align-items:center; gap:10px;
+               padding:8px 14px; border-bottom:1px solid var(--border); }
+  .speed-lbl { font:500 11px/1 system-ui; color:var(--dim); flex-shrink:0; min-width:80px; }
+  .speed-row input[type=range] { flex:1; }
+  .speed-val { font:400 11px/1 monospace; color:var(--sub); min-width:32px; text-align:right; }
+
+  /* ── Groups ── */
+  .groups { padding:0 0 60px; }
+  .group { border-bottom:1px solid var(--border); }
+  .group-hdr { display:flex; align-items:center; justify-content:space-between;
+               padding:10px 14px; cursor:pointer; user-select:none; }
+  .group-hdr-label { font:600 11px/1 system-ui; letter-spacing:.06em; color:var(--dim); }
+  .group-hdr-arrow { font-size:10px; color:var(--dim); transition:transform .2s; }
+  .group.open .group-hdr-arrow { transform:rotate(180deg); }
+  .group-body { display:none; padding:4px 0 8px; }
+  .group.open .group-body { display:block; }
+
+  /* ── Slider row ── */
+  .srow { display:flex; align-items:center; gap:8px; padding:6px 14px; }
+  .srow-name { font:400 12px/1 system-ui; color:var(--sub); min-width:110px; flex-shrink:0; }
+  .srow input[type=range] { flex:1; height:32px; cursor:pointer; }
+  .srow-val {
+    font:400 11px/1 monospace; color:var(--dim); min-width:38px; text-align:right;
+    cursor:pointer; border-bottom:1px dashed transparent; transition:border-color .15s;
+  }
+  .srow-val:hover { color:var(--amber); border-bottom-color:var(--amber); }
+  /* Inline number edit field that appears on tap */
+  .srow-val input.val-edit {
+    width:58px; font:400 11px/1 monospace; text-align:right;
+    background:var(--raised); color:var(--amber); border:1px solid var(--amber);
+    border-radius:4px; padding:2px 5px; outline:none;
+    -moz-appearance:textfield;
+  }
+  .srow-val input.val-edit::-webkit-outer-spin-button,
+  .srow-val input.val-edit::-webkit-inner-spin-button { -webkit-appearance:none; }
+
+  /* Native range styling */
+  input[type=range] { -webkit-appearance:none; appearance:none; background:transparent; }
+  input[type=range]::-webkit-slider-runnable-track { height:3px; background:var(--border); border-radius:2px; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px;
+    border-radius:50%; background:var(--amber); margin-top:-9.5px; }
+  input[type=range]::-moz-range-track { height:3px; background:var(--border); border-radius:2px; }
+  input[type=range]::-moz-range-thumb { width:22px; height:22px; border-radius:50%;
+    background:var(--amber); border:none; }
+
+  /* ── Morph tool ── */
+  .morph-panel { border-bottom:1px solid var(--border); }
+  .morph-hdr  { display:flex; align-items:center; gap:7px; padding:7px 12px;
+               cursor:pointer; user-select:none; }
+  .morph-hdr:hover { background:var(--raised); }
+  .morph-icon { font:600 13px/1 system-ui; color:var(--blue); width:14px; text-align:center; }
+  .morph-title { font:600 10px/1 system-ui; letter-spacing:.07em; color:var(--dim); }
+  .morph-hint  { font:400 10px/1 system-ui; color:var(--border); flex:1; }
+  .morph-chevron { font:400 11px/1 system-ui; color:var(--border); transition:transform .2s; }
+  .morph-panel.open .morph-chevron { transform:rotate(180deg); }
+  .morph-body { display:none; padding:6px 12px 10px; }
+  .morph-panel.open .morph-body { display:block; }
+
+  .morph-slots { display:flex; align-items:center; gap:6px; margin-bottom:6px; }
+  .morph-slot  { flex:1; display:flex; align-items:center; gap:5px;
+                 background:var(--raised); border:1px solid var(--border);
+                 border-radius:7px; padding:5px 8px; min-width:0; }
+  .mslot-side  { font:700 11px/1 system-ui; color:var(--blue); flex-shrink:0; }
+  .mslot-name  { font:400 10px/1 system-ui; color:var(--sub); flex:1;
+                 overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .morph-cap-btn { padding:3px 7px; border-radius:5px; border:1px solid var(--border);
+                   font:500 9px/1 system-ui; color:var(--dim); background:transparent; cursor:pointer; }
+  .morph-cap-btn:hover { border-color:var(--blue); color:var(--blue); }
+  .morph-swap-btn { padding:5px 8px; border-radius:6px; border:1px solid var(--border);
+                    font:500 13px/1 system-ui; color:var(--dim); background:transparent; cursor:pointer; flex-shrink:0; }
+  .morph-swap-btn:hover { border-color:var(--amber); color:var(--amber); }
+
+  .morph-blend-row { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  .morph-blend-label { font:500 10px/1 system-ui; color:var(--dim); flex-shrink:0; min-width:34px; }
+  .morph-blend-row input[type=range] { flex:1; }
+  .morph-blend-val { font:400 10px/1 monospace; color:var(--blue); min-width:28px; text-align:right; }
+
+  .morph-mask-row { border-top:1px solid var(--border); padding-top:7px; }
+  .morph-mask-presets { display:flex; gap:5px; flex-wrap:wrap; margin-bottom:6px; }
+  .morph-mask-preset-btn { padding:3px 9px; border-radius:4px; border:1px solid var(--border);
+                           font:500 9px/1 system-ui; color:var(--dim); background:transparent; cursor:pointer; }
+  .morph-mask-preset-btn:hover { border-color:var(--amber); color:var(--amber); }
+  .morph-mask-chips { display:flex; gap:5px; flex-wrap:wrap; }
+  .morph-mask-chip { padding:4px 9px; border-radius:5px; border:1px solid var(--border);
+                     font:400 9px/1 system-ui; color:var(--dim); background:transparent; cursor:pointer; }
+  .morph-mask-chip.active { border-color:var(--blue); color:var(--blue); background:rgba(96,165,250,.08); }
+  /* Local-only preset (saved offline, not yet confirmed on server) */
+  .preset-btn.local { border-style: dashed; opacity: 0.85; }
+  /* Delete × button sits flush right of its preset button */
+  .preset-del { padding:3px 6px; border:1px solid var(--border); border-left:none;
+                border-radius:0 6px 6px 0; font:500 11px/1 system-ui; color:var(--rose);
+                background:transparent; cursor:pointer; flex-shrink:0; }
+  .preset-del:hover { background:rgba(255,80,80,.12); }
+  /* Recently-used dot indicator */
+  .preset-btn.recent { position:relative; }
+  .preset-btn.recent::after {
+    content:''; position:absolute; bottom:3px; left:50%; transform:translateX(-50%);
+    width:3px; height:3px; border-radius:50%; background:var(--violet); opacity:0.7;
+  }
+
+  /* ── Quick-access row (particles + audio toggles) ── */
+  .quick-row { display:flex; gap:6px; padding:6px 12px;
+               border-bottom:1px solid var(--border); }
+  .quick-btn { padding:5px 12px; border-radius:20px; border:1px solid var(--border);
+               font:500 11px/1 system-ui; color:var(--dim); background:transparent;
+               cursor:pointer; transition:all .15s; white-space:nowrap; display:flex;
+               align-items:center; gap:5px; }
+  .quick-btn.active { border-color:var(--green); color:var(--green); }
+  .quick-btn .q-dot { width:6px; height:6px; border-radius:50%; background:currentColor;
+                      animation:none; }
+  .quick-btn.active .q-dot { animation: pulse-dot 1s ease-in-out infinite; }
+  @keyframes pulse-dot { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* ── Toast ── */
+  #toast { position:fixed; top:12px; left:50%; transform:translateX(-50%) translateY(-60px);
+           background:var(--raised); border:1px solid var(--border); border-radius:8px;
+           padding:7px 14px; font:500 11px/1 system-ui; color:var(--text); z-index:9999;
+           transition:transform .25s ease, opacity .25s ease; opacity:0; pointer-events:none;
+           white-space:nowrap; }
+  #toast.show { transform:translateX(-50%) translateY(0); opacity:1; }
+
+  /* ── Inline preset save row ── */
+  .save-inline { display:none; align-items:center; gap:5px; padding:5px 8px;
+                 border-top:1px solid var(--border); background:var(--bg); }
+  .save-inline.show { display:flex; }
+  .save-inline input { flex:1; background:var(--raised); border:1px solid var(--border);
+                       border-radius:6px; color:var(--text); font:400 12px/1 system-ui;
+                       padding:5px 9px; outline:none; min-width:0; }
+  .save-inline input:focus { border-color:var(--green); }
+  .save-inline .si-ok  { padding:5px 11px; border-radius:6px; border:1px solid var(--green);
+                         color:var(--green); background:transparent; font:500 11px/1 system-ui;
+                         cursor:pointer; white-space:nowrap; }
+  .save-inline .si-ok:active { background:rgba(74,222,128,.12); }
+  .save-inline .si-x   { padding:5px 9px; border-radius:6px; border:1px solid var(--border);
+                         color:var(--dim); background:transparent; font:500 11px/1 system-ui;
+                         cursor:pointer; }
+
+  /* ── Path Picker ── */
+  .path-picker { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; padding:8px 10px 4px; }
+  .path-btn {
+    display:flex; flex-direction:column; align-items:center; gap:3px;
+    padding:5px 3px 4px; border-radius:7px; border:1.5px solid var(--border);
+    background:transparent; cursor:pointer; transition:border-color .15s, background .15s;
+  }
+  .path-btn.active { border-color:var(--green); background:rgba(74,222,128,.07); }
+  .path-btn canvas { display:block; border-radius:3px; opacity:0.75; }
+  .path-btn.active canvas { opacity:1; }
+  .path-btn .path-lbl { font:500 8.5px/1 system-ui; color:var(--dim); text-align:center;
+                         letter-spacing:0.01em; }
+  .path-btn.active .path-lbl { color:var(--green); }
+
+  /* Auto-Morph Playlist */
+  .am-section { margin-top:10px; padding-top:8px; border-top:1px solid var(--border); }
+  .am-header { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
+  .am-title { font:600 10px/1 system-ui; color:var(--fg); letter-spacing:0.04em; text-transform:uppercase; }
+  .am-controls { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
+  .am-btn { padding:4px 10px; border-radius:5px; border:1px solid var(--border);
+            font:500 10px/1 system-ui; color:var(--dim); background:transparent; cursor:pointer;
+            transition: all .15s; }
+  .am-btn:hover { border-color:var(--amber); color:var(--amber); }
+  .am-btn.active { border-color:var(--green); color:var(--green); background:rgba(74,222,128,.08); }
+  .am-btn.shuffle-on { border-color:var(--blue); color:var(--blue); background:rgba(96,165,250,.08); }
+  .am-slider-row { display:flex; align-items:center; gap:6px; margin-top:5px; }
+  .am-slider-row label { font:400 9px/1 system-ui; color:var(--dim); min-width:62px; }
+  .am-slider-row input[type=range] { flex:1; accent-color:var(--green); height:14px; }
+  .am-slider-row .am-val { font:400 9px/1 system-ui; color:var(--fg); min-width:32px; text-align:right; }
+  .am-status { font:400 9px/1 system-ui; color:var(--dim); margin-top:5px; min-height:13px; }
+
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <div class="hdr-title">Blob <span>Studio</span></div>
+  <div style="display:flex;align-items:center;gap:8px">
+    <span id="ws-state" style="font:400 10px/1 system-ui;color:var(--dim)">connecting…</span>
+    <div class="ws-dot" id="ws-dot"></div>
+  </div>
+</div>
+
+<!-- Live WebGL preview -->
+<div class="preview-wrap">
+  <div style="position:relative;width:160px;height:160px;border-radius:12px;overflow:hidden;flex-shrink:0">
+    <canvas id="preview-canvas" width="256" height="256" style="width:160px;height:160px;display:block;background:#000"></canvas>
+    <canvas id="particle-canvas" width="256" height="256"
+            style="position:absolute;top:0;left:0;width:160px;height:160px;pointer-events:none"></canvas>
+  </div>
+</div>
+
+<!-- State selector -->
+<div class="state-row" id="state-row">
+  <button class="state-btn active" data-state="idle">idle</button>
+  <button class="state-btn" data-state="listening">listening</button>
+  <button class="state-btn" data-state="sending">sending</button>
+  <button class="state-btn" data-state="speaking">speaking</button>
+  <button class="state-btn" data-state="sleep">sleep</button>
+  <button class="state-btn" data-state="boot">boot</button>
+  <button class="state-btn" data-state="error">error</button>
+</div>
+
+<!-- Preset accordion panel -->
+<div id="preset-panel"></div>
+
+<!-- Quick-access toggles -->
+<div class="quick-row">
+  <button class="quick-btn" id="particle-btn" onclick="toggleParticles()">
+    <span class="q-dot"></span>particles
+  </button>
+  <button class="quick-btn" id="audio-btn" onclick="toggleAudio()">
+    <span class="q-dot"></span>audio
+  </button>
+  <button class="quick-btn" id="undo-btn" onclick="undo()" title="Undo (Ctrl+Z)" disabled>↩</button>
+  <button class="quick-btn" id="redo-btn" onclick="redo()" title="Redo (Ctrl+Shift+Z)" disabled>↪</button>
+  <button class="quick-btn" onclick="randomizeParams()" title="Randomize all params">~ rand</button>
+  <button class="quick-btn" onclick="resetParams()" title="Reset all params to defaults">⌂ reset</button>
+  <span style="margin-left:auto;display:flex;gap:4px;flex-shrink:0">
+    <button class="quick-btn" id="sync-btn" onclick="syncPresetsToServer()" title="Push any device-local presets to the server so all devices see them">⇅ sync</button>
+    <button class="quick-btn" onclick="importPresetsFromFile()" title="Import presets from a .json file">⬆ import</button>
+    <button class="quick-btn" onclick="downloadPresets()" title="Download all user presets as a .json file">⬇ download</button>
+    <button class="quick-btn" onclick="exportPresets()" title="Copy as SAVED_PRESETS env var (Render.com)">↗ env</button>
+  </span>
+</div>
+<!-- Hidden file input for preset import -->
+<input type="file" id="preset-import-input" accept=".json" style="display:none">
+
+<!-- Inline save row (shown when ＋ save is clicked) -->
+<div class="save-inline" id="save-inline">
+  <input id="save-name-input" type="text" placeholder="preset name…" maxlength="40" autocomplete="off">
+  <button class="si-ok" id="save-ok-btn">save</button>
+  <button class="si-x"  id="save-cancel-btn">×</button>
+</div>
+
+<!-- Toast notification -->
+<div id="toast"></div>
+
+<!-- Morph / Mix tool -->
+<div id="morph-panel" class="morph-panel"></div>
+
+<!-- Speed scale -->
+<div class="speed-row">
+  <div class="speed-lbl">Speed Scale</div>
+  <input type="range" id="speed-scale" min="0.1" max="4" step="0.05" value="1.0">
+  <div class="speed-val" id="speed-val">1.0×</div>
+</div>
+
+<!-- Slider groups -->
+<div class="groups" id="groups"></div>
+
+<script src="/static/nav.js"></script>
+<script src="/static/blob-webgl.js"></script>
+<script>
+// ---------------------------------------------------------------------------
+// Config — all slider groups matching the pygame panel exactly
+// ---------------------------------------------------------------------------
+
+const PATTERNS = [
+  'none',      // 0 — static (formation + orbit + float + noise)
+  'figure·8',  // 1
+  'wander',    // 2
+  'circle',    // 3
+  'breathe',   // 4
+  'sway',      // 5
+  'ellipse',   // 6
+  'drift',     // 7
+  'zigzag',    // 8
+  'flower',    // 9 (wave_orbit)
+  'bounce',    // 10
+  'pendulum',  // 11
+  'lava',      // 12
+  'scatter',   // 13
+  'swarm',     // 14
+  'spiral',    // 15
+];
+
+// Group motion paths — each has a pure fn(t, spd, amt) → {dx, dy} offset from center
+// Refactored as objects so _computeGroupCenter can dispatch cleanly + previews can draw them
+const GROUP_PATHS = [
+  { id:  0, name: 'none',      sym: '·',
+    fn(t, s, a) { return {dx:0, dy:0}; } },
+
+  { id:  1, name: 'sweep',     sym: '↔',
+    fn(t, s, a) { return {dx: Math.sin(t*s*Math.PI)*a, dy:0}; } },
+
+  { id:  2, name: 'orbit',     sym: '○',
+    fn(t, s, a) { const an=t*s*Math.PI*0.8; return {dx:Math.cos(an)*a, dy:Math.sin(an)*a*0.75}; } },
+
+  { id:  3, name: 'figure·8',  sym: '∞',
+    fn(t, s, a) { const an=t*s*Math.PI; return {dx:Math.sin(an)*a, dy:Math.sin(an*2)*a*0.5}; } },
+
+  { id:  4, name: 'drift',     sym: '〰',
+    fn(t, s, a) { const sv=s*0.5;
+      return {dx:(Math.sin(t*sv*1.1+1.1)*0.6+Math.sin(t*sv*0.4+2.5)*0.4)*a,
+              dy:(Math.cos(t*sv*0.9+0.7)*0.6+Math.cos(t*sv*0.3+3.1)*0.4)*a}; } },
+
+  { id:  5, name: 'bounce',    sym: '⟺',
+    fn(t, s, a) { const ph=(t*s*Math.PI*1.4)%(2*Math.PI);
+      return {dx:(2/Math.PI)*Math.asin(Math.sin(ph))*a, dy:0}; } },
+
+  { id:  6, name: 'rise',      sym: '↕',
+    fn(t, s, a) { return {dx:0, dy:Math.sin(t*s*Math.PI*0.65)*a*0.9}; } },
+
+  { id:  7, name: 'diagonal',  sym: '↗',
+    fn(t, s, a) { const an=t*s*Math.PI; return {dx:Math.sin(an)*a, dy:Math.sin(an)*a*0.6}; } },
+
+  { id:  8, name: 'trefoil',   sym: '☘',
+    // Rose curve r = cos(3θ) — traces 3-petal clover
+    fn(t, s, a) { const th=t*s*Math.PI*0.67;
+      const r=Math.cos(3*th);
+      return {dx:r*Math.cos(th)*a, dy:r*Math.sin(th)*a*0.85}; } },
+
+  { id:  9, name: 'clover',    sym: '♣',
+    // Rose curve r = cos(2θ) — 4-leaf clover
+    fn(t, s, a) { const th=t*s*Math.PI*0.5;
+      const r=Math.cos(2*th);
+      return {dx:r*Math.cos(th)*a, dy:r*Math.sin(th)*a*0.85}; } },
+
+  { id: 10, name: 'star',      sym: '★',
+    // 5-pointed star outline traversal
+    fn(t, s, a) { const seg=((t*s*0.3)%(2*Math.PI))/(2*Math.PI)*10;
+      const i=Math.floor(seg), f=seg-i;
+      const a0=(i*36-90)*Math.PI/180, a1=((i+1)*36-90)*Math.PI/180;
+      const r0=i%2===0?1.0:0.42, r1=i%2===0?0.42:1.0;
+      const sf=f*f*(3-2*f);
+      return {dx:(Math.cos(a0)*r0+sf*(Math.cos(a1)*r1-Math.cos(a0)*r0))*a*0.85,
+              dy:(Math.sin(a0)*r0+sf*(Math.sin(a1)*r1-Math.sin(a0)*r0))*a*0.72}; } },
+
+  { id: 11, name: 'square',    sym: '□',
+    // Rounded square loop
+    fn(t, s, a) { const ph=((t*s*0.4)%(2*Math.PI))/(2*Math.PI);
+      const side=Math.floor(ph*4)%4, f=(ph*4)-Math.floor(ph*4);
+      const C=[{x:1,y:1},{x:-1,y:1},{x:-1,y:-1},{x:1,y:-1}];
+      const c0=C[side], c1=C[(side+1)%4];
+      const sf=f*f*(3-2*f);
+      return {dx:(c0.x+(c1.x-c0.x)*sf)*a*0.75, dy:(c0.y+(c1.y-c0.y)*sf)*a*0.65}; } },
+
+  { id: 12, name: 'triangle',  sym: '△',
+    fn(t, s, a) { const ph=((t*s*0.4)%(2*Math.PI))/(2*Math.PI);
+      const side=Math.floor(ph*3)%3, f=(ph*3)-Math.floor(ph*3);
+      const V=[{x:0,y:-1},{x:0.866,y:0.5},{x:-0.866,y:0.5}];
+      const v0=V[side], v1=V[(side+1)%3];
+      const sf=f*f*(3-2*f);
+      return {dx:(v0.x+(v1.x-v0.x)*sf)*a*0.82, dy:(v0.y+(v1.y-v0.y)*sf)*a*0.75}; } },
+
+  { id: 13, name: 'lissajous', sym: '≋',
+    // Lissajous 3:2 — complex weaving figure
+    fn(t, s, a) { const an=t*s*Math.PI;
+      return {dx:Math.sin(an*3)*a, dy:Math.sin(an*2+Math.PI/4)*a*0.75}; } },
+
+  { id: 14, name: 'spiral',    sym: '🌀',
+    // Breathing/pulsing spiral
+    fn(t, s, a) { const ph=t*s*Math.PI*0.5;
+      const r=(Math.sin(ph*0.15)*0.5+0.5)*a;
+      return {dx:Math.cos(ph)*r, dy:Math.sin(ph)*r*0.85}; } },
+
+  { id: 15, name: 'pendulum',  sym: '⌛',
+    // Arc pendulum swing
+    fn(t, s, a) { const angle=Math.sin(t*s*Math.PI*0.7)*0.85;
+      return {dx:Math.sin(angle)*a*0.92, dy:(-Math.cos(angle)+1)*a*0.45}; } },
+];
+
+const SLIDER_GROUPS = [
+  { name: "SHAPE", open: true, sliders: [
+    { label: "Blob Count",   min: 1,   max: 12,  def: 4,    step: 1,    fmt: v => Math.round(v) },
+    { label: "Base Radius",  min: 0.01,max: 0.50, def: 0.10, step: 0.01, fmt: v => v.toFixed(2) },
+    { label: "Spread",       min: 0,   max: 1.0, def: 0.10, step: 0.005,fmt: v => v.toFixed(3) },
+    { label: "Threshold",    min: 0.2, max: 4.0, def: 1.0,  step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Center Y",     min: 0.1, max: 0.9, def: 0.5,  step: 0.01, fmt: v => v.toFixed(2) },
+    { label: "Formation",    min: 0,   max: 5,   def: 0,    step: 1,    fmt: v => ["ring","cluster","random","grid","pairs","line"][Math.round(v)] },
+    { label: "Center Blob",  min: 0,   max: 1,   def: 0,    step: 1,    fmt: v => Math.round(v) ? "on" : "off" },
+  ]},
+  { name: "MOVEMENT", open: false, customHTML: 'path-picker', sliders: [
+    { label: "Group Amount",   min: 0, max: 1,    def: 0,    step: 0.01, fmt: v => v.toFixed(2) },
+    { label: "Path Rotation",  min: 0, max: 360,  def: 0,    step: 1,    fmt: v => Math.round(v) + '°' },
+    { label: "Follow Delay",   min: 0, max: 2.0,  def: 0,    step: 0.05, fmt: v => v.toFixed(2) + 's' },
+    { label: "March Mode",     min: 0, max: 1,    def: 0,    step: 1,    fmt: v => Math.round(v) ? "on" : "off" },
+    { label: "March Spacing",  min: 0.005, max: 0.3, def: 0.06, step: 0.005, fmt: v => v.toFixed(3) },
+    { label: "Center Pull",    min: 0, max: 2,    def: 0,    step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Path Smooth",    min: 0, max: 0.98, def: 0,    step: 0.01, fmt: v => v.toFixed(2) },
+    { label: "Phase Spread",   min: 0, max: 1,    def: 0,    step: 0.01, fmt: v => v.toFixed(2) },
+    { label: "Pattern",        min: 0, max: 15,   def: 0,    step: 1,    fmt: v => PATTERNS[Math.round(v)] || 'none' },
+    { label: "Move Speed",     min: 0, max: 8,    def: 0.2,  step: 0.1,  fmt: v => v.toFixed(1) },
+    { label: "Pattern Speed",  min: 0, max: 3,    def: 0.3,  step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Pattern Amount", min: 0, max: 0.45, def: 0.06, step: 0.005,fmt: v => v.toFixed(3) },
+    { label: "Noise Speed",    min: 0, max: 8,    def: 0.3,  step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Noise Amount",   min: 0, max: 0.30, def: 0.012,step: 0.002,fmt: v => v.toFixed(3) },
+  ]},
+  { name: "BREATHING", open: false, sliders: [
+    { label: "Breath Amount", min: 0,   max: 0.8,  def: 0.15, step: 0.01,  fmt: v => v.toFixed(2) },
+    { label: "Breath Speed",  min: 0,   max: 5.0,  def: 0.4,  step: 0.05,  fmt: v => v.toFixed(2)+" Hz" },
+    { label: "Deep Freq",     min: 0,   max: 0.3,  def: 0,    step: 0.005, fmt: v => v < 0.001 ? "off" : "~"+(1/v).toFixed(0)+"s" },
+    { label: "Deep Depth",    min: 1.0, max: 5.0,  def: 2.5,  step: 0.1,   fmt: v => v.toFixed(1)+"×" },
+    { label: "Pulse Amount",  min: 0,   max: 0.30, def: 0,    step: 0.005, fmt: v => v.toFixed(3) },
+    { label: "Pulse Rate",    min: 0.2, max: 8.0,  def: 1.2,  step: 0.1,   fmt: v => v.toFixed(1)+" Hz" },
+    { label: "Pulse Shape",   min: 0,   max: 1.0,  def: 0.5,  step: 0.05,  fmt: v => v.toFixed(2) },
+    { label: "Pulse Sync",    min: 0,   max: 1.0,  def: 0,    step: 0.05,  fmt: v => v.toFixed(2) },
+    { label: "Pulse Decay",   min: 0,   max: 1.0,  def: 0.3,  step: 0.05,  fmt: v => v.toFixed(2) },
+  ]},
+  { name: "SPIKES / WAVES", open: false, sliders: [
+    { label: "Spike Count",      min: 0, max: 20,   def: 0,   step: 1,    fmt: v => Math.round(v) },
+    { label: "Spike Length",     min: 0, max: 0.5,  def: 0.08,step: 0.01, fmt: v => v.toFixed(2) },
+    { label: "Spike Speed",      min: 0, max: 8,    def: 1.0, step: 0.1,  fmt: v => v.toFixed(1) },
+    { label: "Spike Randomness", min: 0, max: 1,    def: 0.3, step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Wave Amount",      min: 0, max: 0.25, def: 0,   step: 0.005,fmt: v => v.toFixed(3) },
+    { label: "Wave Frequency",   min: 1, max: 24,   def: 6,   step: 1,    fmt: v => Math.round(v) },
+    { label: "Wave Speed",       min: 0, max: 8,    def: 1.0, step: 0.1,  fmt: v => v.toFixed(1) },
+    { label: "Glow",             min: 0, max: 0.5,  def: 0,   step: 0.02, fmt: v => v.toFixed(2) },
+    { label: "Turbulence",       min: 0, max: 1,    def: 0,   step: 0.05, fmt: v => v.toFixed(2) },
+  ]},
+  { name: "FLUID PHYSICS", open: false, sliders: [
+    { label: "Viscosity",       min: 0, max: 1,   def: 0.5, step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Gravity",         min: 0, max: 0.5, def: 0.12,step: 0.01, fmt: v => v.toFixed(2) },
+    { label: "Surface Tension", min: 0, max: 2,   def: 0.5, step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Fluidity",        min: 0, max: 2,   def: 0,   step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Lava Mode",       min: 0, max: 1,   def: 0,   step: 1,    fmt: v => Math.round(v) ? "bottom" : "center" },
+  ]},
+  { name: "CAMERA / SQUISH", open: false, sliders: [
+    { label: "Zoom",             min: 0.2, max: 5,    def: 1.0, step: 0.05, fmt: v => v.toFixed(2)+"×" },
+    { label: "Squish X",         min: 0.3, max: 3,    def: 1.0, step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Squish Y",         min: 0.3, max: 3,    def: 1.0, step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Float Speed",      min: 0,   max: 5,    def: 0,   step: 0.1,  fmt: v => v.toFixed(1) },
+    { label: "Float Amount",     min: 0,   max: 0.25, def: 0,   step: 0.005,fmt: v => v.toFixed(3) },
+    { label: "Orbit Speed",      min: 0,   max: 5,    def: 0,   step: 0.1,  fmt: v => v.toFixed(1) },
+    { label: "Particles",        min: 0,   max: 15,   def: 0,   step: 0.5,  fmt: v => v.toFixed(1) },
+    { label: "Transition Speed", min: 0.1, max: 3,    def: 1.0, step: 0.1,  fmt: v => v.toFixed(1) },
+  ]},
+  { name: "PIXEL / LED MATRIX", open: false, sliders: [
+    { label: "Pixel Grid", min: 0, max: 64, def: 0,    step: 2,    fmt: v => Math.round(v) === 0 ? "smooth" : Math.round(v)+"×"+Math.round(v) },
+    { label: "LED Gap",    min: 0, max: 0.5,def: 0.15, step: 0.01, fmt: v => v.toFixed(2) },
+  ]},
+  { name: "BLOB INTERACTION", open: false, sliders: [
+    { label: "Blob Attract",     min: 0, max: 2, def: 0,   step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Blob Repel",       min: 0, max: 2, def: 0,   step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Blob Swirl",       min: 0, max: 2, def: 0,   step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Alignment",        min: 0, max: 2, def: 0,   step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Speed Limit",      min: 0.1,max:8, def: 3.0, step: 0.1,  fmt: v => v.toFixed(1) },
+    { label: "Spring Stiffness", min: 0.1,max:5, def: 2.0, step: 0.1,  fmt: v => v.toFixed(1) },
+    { label: "Spring Damping",   min: 0.1,max:5, def: 1.5, step: 0.1,  fmt: v => v.toFixed(1) },
+  ]},
+  { name: "PARTICLE PHYSICS", open: false, sliders: [
+    { label: "Particle Life",   min: 0.2, max: 5,   def: 1.0, step: 0.1,  fmt: v => v.toFixed(1)+"s" },
+    { label: "Particle Pull",   min: 0,   max: 3,   def: 1.0, step: 0.1,  fmt: v => v.toFixed(1) },
+    { label: "Particle Repel",  min: 0,   max: 2,   def: 0,   step: 0.05, fmt: v => v.toFixed(2) },
+    { label: "Particle Speed",  min: 0.1, max: 3,   def: 1.0, step: 0.1,  fmt: v => v.toFixed(1) },
+    { label: "Particle Spread", min: 0.2, max: 3,   def: 1.0, step: 0.1,  fmt: v => v.toFixed(1) },
+  ]},
+  { name: "COLOR", open: false, sliders: [
+    // Hue 0–360°, Saturation 0–1, Lightness 0.3–1.0
+    // HSL→RGB conversion is done inside the render loop so the WebGL shader
+    // receives a concrete [R, G, B] triple each frame.
+    { label: "Blob Hue",   min: 0,   max: 360, def: 0,    step: 1,    fmt: v => Math.round(v) + '°' },
+    { label: "Saturation", min: 0,   max: 1,   def: 0,    step: 0.01, fmt: v => (v*100).toFixed(0)+'%' },
+    { label: "Lightness",  min: 0.3, max: 1.0, def: 0.81, step: 0.01, fmt: v => (v*100).toFixed(0)+'%' },
+  ]},
+];
+
+// Preset data: name → params dict (populated from /presets API)
+let _presets = {};
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+const API = window.location.origin;
+// /ws/bridge is the full two-way proxy to the emulator bridge (handles all commands).
+// On localhost connect directly to the bridge; remotely go through the server proxy.
+function getBridgeUrl() {
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    return 'ws://localhost:8765';
+  }
+  return (location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host + '/ws/bridge';
+}
+let ws = null;
+let _sliderEls = {};   // label → {input, valEl}
+let _serverBlobs = null;
+let _serverBlobsExpiry = 0;
+let _blobTime = 0;
+let _lastTs = null;
+let _speedScale = 1.0;   // local preview time multiplier (mirrors speed-scale slider)
+
+// ── Undo / Redo history (ring buffer of getCurrentParams() snapshots) ────────
+const _history = [];
+let _historyIdx = -1;
+const _HISTORY_MAX = 50;
+let _historyDebounce = null;
+// Local render state — all values in normalized 0-1 / natural units
+// (same conventions as BlobWebGL.render params)
+let _R = {
+  // Shape
+  baseRadius: 0.10, nBlobs: 4, spread: 0.04, threshold: 1.0, centerY: 0.5,
+  squishX: 1.0, squishY: 1.0, zoom: 1.0, formation: 0, centerBlob: 0,
+  // Breathing
+  breathAmt: 0.15, breathSpeed: 0.4,
+  varBreathFreq: 0, varBreathDepth: 2.5,
+  pulseAmount: 0, pulseRate: 1.2, pulseShape: 0.5, pulseSync: 0, pulseDecay: 0.3,
+  // Motion — per-blob pattern + whole-formation group motion + follow-the-leader
+  groupPattern: 1, groupAmount: 0.0, followDelay: 0.0,
+  marchMode: 0, marchSpacing: 0.06,
+  centerPull: 0.0, pathRotation: 0,
+  pathSmooth: 0, phaseSpread: 0,
+  pattern: 0, moveSpeed: 0.2, patternSpeed: 0.3, patternAmount: 0.06,
+  orbitSpeed: 0.0, floatSpeed: 0.0, floatAmount: 0.0,
+  noiseSpeed: 0.3, noiseAmount: 0.012,
+  // Surface texture
+  spikeCount: 0, spikeLength: 0.08, spikeSpeed: 1.0, spikeRandomness: 0.3,
+  waveAmount: 0.0, waveFreq: 6, waveSpeed: 1.0,
+  glow: 0.0, turbulence: 0.0,
+  // Fluid physics
+  viscosity: 0.5, gravity: 0.12, surfaceTension: 0.5, fluidity: 0.0, lavaMode: 0,
+  // Blob interaction
+  blobAttract: 0.0, blobRepel: 0.0, blobSwirl: 0.0, alignment: 0.0,
+  speedLimit: 3.0, springStiffness: 2.0, springDamping: 1.5,
+  // Particles
+  particleCount: 0, particleLife: 1.0, particlePull: 1.0,
+  particleRepel: 0.0, particleSpeed: 1.0, particleSpread: 1.0,
+  transitionSpeed: 1.0,
+  // Pixel / LED matrix
+  pixelGrid: 0, ledGap: 0.15,
+  // Color (HSL — converted to RGB each frame before passing to WebGL)
+  blobHue: 0, blobSat: 0, blobLight: 0.81,
+};
+
+// ---------------------------------------------------------------------------
+// WebSocket
+// ---------------------------------------------------------------------------
+function connect() {
+  try {
+    ws = new WebSocket(getBridgeUrl());
+    ws.onopen = () => {
+      setDot(true);
+      ws.send(JSON.stringify({ type: 'subscribe_frames' }));
+      ws.send(JSON.stringify({ type: 'panel_sync_request' }));
+      ws.send(JSON.stringify({ type: 'get_state' }));
+    };
+    ws.onmessage = (evt) => {
+      try {
+        const d = JSON.parse(evt.data);
+        if (d.type === 'blob_state' && d.blobs) {
+          _serverBlobs = d.blobs;
+          _serverBlobsExpiry = performance.now() + 3000;
+          if (d.state) syncStateButtons(d.state);
+        } else if (d.type === 'panel_sync' && d.values) {
+          applyParams(d.values);
+        } else if (d.type === 'state' && d.state) {
+          syncStateButtons(d.state);
+          if (d.params) applyParams(d.params);
+        }
+      } catch(e) {}
+    };
+    ws.onclose = () => {
+      setDot(false);
+      setTimeout(connect, 2000);
+    };
+    ws.onerror = () => { ws.close(); };
+  } catch(e) { setTimeout(connect, 2000); }
+}
+
+function send(obj) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
+
+// ---------------------------------------------------------------------------
+// Version check — detect Render redeploys and auto-reload the page.
+// Every server restart changes the /version token. We check on each WS
+// reconnect (which happens after a deploy restarts the server).
+// ---------------------------------------------------------------------------
+let _knownVersion = null;
+async function checkServerVersion() {
+  try {
+    const r = await fetch('/version', { cache: 'no-store' });
+    if (!r.ok) return;
+    const { version } = await r.json();
+    if (_knownVersion === null) {
+      _knownVersion = version;            // first check — store baseline
+    } else if (version !== _knownVersion) {
+      // Server restarted → new code deployed
+      showToast('New version deployed — reloading…', 2500);
+      setTimeout(() => location.reload(), 2500);
+    }
+  } catch { /* offline — ignore */ }
+}
+
+let _wsWasConnected = false;
+function setDot(ok) {
+  document.getElementById('ws-dot').className = 'ws-dot' + (ok ? ' ok' : '');
+  document.getElementById('ws-state').textContent = ok ? 'connected' : 'offline';
+  if (ok && !_wsWasConnected) {
+    showToast('⬤  bridge connected', 1800);
+    checkServerVersion();   // check for new deploy every time we (re)connect
+  } else if (!ok && _wsWasConnected) {
+    showToast('bridge offline — retrying…', 3000);
+  }
+  _wsWasConnected = ok;
+}
+
+// ---------------------------------------------------------------------------
+// Undo / Redo history
+// ---------------------------------------------------------------------------
+function _historyPush() {
+  const snap = getCurrentParams();
+  // Truncate any future states (we're now on a new branch)
+  _history.splice(_historyIdx + 1);
+  _history.push(snap);
+  if (_history.length > _HISTORY_MAX) _history.shift();
+  else _historyIdx++;
+  _updateUndoRedoBtns();
+}
+
+function _scheduleHistoryPush() {
+  // Debounce: save a snapshot ~900ms after the last slider change.
+  // This collapses a whole drag gesture into one undo state.
+  clearTimeout(_historyDebounce);
+  _historyDebounce = setTimeout(_historyPush, 900);
+}
+
+function undo() {
+  if (_historyIdx <= 0) { showToast('nothing to undo', 1400); return; }
+  _historyIdx--;
+  applyParams(_history[_historyIdx]);
+  send({ type: 'set_params', params: _history[_historyIdx] });
+  _updateUndoRedoBtns();
+  showToast('↩ undo', 900);
+}
+
+function redo() {
+  if (_historyIdx >= _history.length - 1) { showToast('at latest state', 1400); return; }
+  _historyIdx++;
+  applyParams(_history[_historyIdx]);
+  send({ type: 'set_params', params: _history[_historyIdx] });
+  _updateUndoRedoBtns();
+  showToast('↪ redo', 900);
+}
+
+function _updateUndoRedoBtns() {
+  const u = document.getElementById('undo-btn');
+  const r = document.getElementById('redo-btn');
+  if (u) u.disabled = _historyIdx <= 0;
+  if (r) r.disabled = _historyIdx >= _history.length - 1;
+}
+
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Morph / Mix tool — blend between two captured param states
+// ---------------------------------------------------------------------------
+let _morphA = null;   // { params: {label:val,...}, name: string }
+let _morphB = null;
+// Which SLIDER_GROUPS participate in morphing (all by default)
+let _morphGroupMask = new Set();   // populated in buildMorphPanel()
+
+function buildMorphPanel() {
+  const panel = document.getElementById('morph-panel');
+  panel.innerHTML = '';
+
+  // Default mask = all groups
+  _morphGroupMask = new Set(SLIDER_GROUPS.map(g => g.name));
+
+  // Header
+  const hdr = document.createElement('div');
+  hdr.className = 'morph-hdr';
+  hdr.innerHTML = `<span class="morph-icon">⇌</span>
+    <span class="morph-title">MORPH</span>
+    <span class="morph-hint">blend between two captured states</span>
+    <span class="morph-chevron">▾</span>`;
+  hdr.addEventListener('click', () => {
+    panel.classList.toggle('open');
+  });
+  panel.appendChild(hdr);
+
+  // Body
+  const body = document.createElement('div');
+  body.className = 'morph-body';
+
+  // ── Slots A / B ──────────────────────────────────────────────────────────
+  const slotsRow = document.createElement('div');
+  slotsRow.className = 'morph-slots';
+
+  const slotA = document.createElement('div');
+  slotA.className = 'morph-slot';
+  slotA.innerHTML = `<span class="mslot-side">A</span>
+    <span class="mslot-name" id="mslot-a-name">—</span>
+    <button class="morph-cap-btn" id="morph-cap-a">⊞ cap</button>`;
+  slotA.querySelector('#morph-cap-a').addEventListener('click', () => captureSlot('a'));
+
+  const swapBtn = document.createElement('button');
+  swapBtn.className = 'morph-swap-btn';
+  swapBtn.textContent = '↔';
+  swapBtn.title = 'Swap A and B';
+  swapBtn.addEventListener('click', swapMorphSlots);
+
+  const slotB = document.createElement('div');
+  slotB.className = 'morph-slot';
+  slotB.innerHTML = `<span class="mslot-side">B</span>
+    <span class="mslot-name" id="mslot-b-name">—</span>
+    <button class="morph-cap-btn" id="morph-cap-b">⊞ cap</button>`;
+  slotB.querySelector('#morph-cap-b').addEventListener('click', () => captureSlot('b'));
+
+  slotsRow.appendChild(slotA);
+  slotsRow.appendChild(swapBtn);
+  slotsRow.appendChild(slotB);
+  body.appendChild(slotsRow);
+
+  // ── Blend slider ─────────────────────────────────────────────────────────
+  const blendRow = document.createElement('div');
+  blendRow.className = 'morph-blend-row';
+  blendRow.innerHTML = `<span class="morph-blend-label">blend</span>
+    <input type="range" id="morph-blend" min="0" max="1" step="0.005" value="0">
+    <span class="morph-blend-val" id="morph-blend-val">0.00</span>`;
+  blendRow.querySelector('#morph-blend').addEventListener('input', _onMorphBlend);
+  body.appendChild(blendRow);
+
+  // ── Parameter group mask ─────────────────────────────────────────────────
+  const maskRow = document.createElement('div');
+  maskRow.className = 'morph-mask-row';
+
+  const maskPresets = document.createElement('div');
+  maskPresets.className = 'morph-mask-presets';
+  [
+    ['all',     'all'],
+    ['none',    'none'],
+    ['shape',   'shape'],
+    ['motion',  'motion'],
+    ['surface', 'surface'],
+    ['color',   'color'],
+  ].forEach(([id, label]) => {
+    const b = document.createElement('button');
+    b.className = 'morph-mask-preset-btn';
+    b.textContent = label;
+    b.addEventListener('click', () => setMorphMask(id));
+    maskPresets.appendChild(b);
+  });
+  maskRow.appendChild(maskPresets);
+
+  const maskChips = document.createElement('div');
+  maskChips.className = 'morph-mask-chips';
+  maskChips.id = 'morph-mask-chips';
+  SLIDER_GROUPS.forEach(g => {
+    const chip = document.createElement('button');
+    chip.className = 'morph-mask-chip active';  // all on by default
+    chip.dataset.group = g.name;
+    chip.textContent = g.name;
+    chip.addEventListener('click', () => {
+      _toggleMorphGroup(g.name);
+    });
+    maskChips.appendChild(chip);
+  });
+  maskRow.appendChild(maskChips);
+  body.appendChild(maskRow);
+
+  panel.appendChild(body);
+
+  // ── AUTO-MORPH sub-panel ──────────────────────────────────────────────────
+  const amSection = document.createElement('div');
+  amSection.className = 'am-section';
+  amSection.innerHTML = `
+    <div class="am-header">
+      <span class="am-title">Auto-Morph</span>
+    </div>
+    <div class="am-controls">
+      <button id="am-play" class="am-btn" title="Play / Pause">▶ Play</button>
+      <button id="am-skip" class="am-btn" title="Skip to next">⏭ Skip</button>
+      <button id="am-shuffle" class="am-btn" title="Shuffle">🔀 Shuffle</button>
+    </div>
+    <div class="am-slider-row">
+      <label>Transition</label>
+      <input type="range" id="am-trans" min="1" max="60" step="0.5" value="8">
+      <span class="am-val" id="am-trans-val">8.0s</span>
+    </div>
+    <div class="am-slider-row">
+      <label>Hold</label>
+      <input type="range" id="am-hold" min="1" max="120" step="1" value="12">
+      <span class="am-val" id="am-hold-val">12s</span>
+    </div>
+    <div class="am-status" id="am-status"></div>
+  `;
+  body.appendChild(amSection);
+
+  // Wire up auto-morph controls
+  const amPlay    = amSection.querySelector('#am-play');
+  const amSkip    = amSection.querySelector('#am-skip');
+  const amShuffle = amSection.querySelector('#am-shuffle');
+  const amTrans   = amSection.querySelector('#am-trans');
+  const amHold    = amSection.querySelector('#am-hold');
+  const amTransV  = amSection.querySelector('#am-trans-val');
+  const amHoldV   = amSection.querySelector('#am-hold-val');
+
+  amTrans.addEventListener('input', () => {
+    _autoMorph.transitionDur = parseFloat(amTrans.value);
+    amTransV.textContent = parseFloat(amTrans.value).toFixed(1) + 's';
+  });
+  amHold.addEventListener('input', () => {
+    _autoMorph.holdDur = parseFloat(amHold.value);
+    amHoldV.textContent = parseFloat(amHold.value) + 's';
+  });
+  amPlay.addEventListener('click', () => {
+    _toggleAutoMorph();
+  });
+  amSkip.addEventListener('click', () => {
+    _skipAutoMorph();
+  });
+  amShuffle.addEventListener('click', () => {
+    _autoMorph.shuffle = !_autoMorph.shuffle;
+    amShuffle.classList.toggle('shuffle-on', _autoMorph.shuffle);
+  });
+}
+
+function captureSlot(slot) {
+  const params = getCurrentParams();
+  const activePreset = document.querySelector('.preset-btn.active');
+  const name = activePreset ? activePreset.dataset.name || activePreset.textContent : 'captured';
+  if (slot === 'a') {
+    _morphA = { params, name };
+    const el = document.getElementById('mslot-a-name');
+    if (el) el.textContent = name.startsWith('✦ ') ? name.slice(2) : name;
+    showToast('Captured as A', 1200);
+  } else {
+    _morphB = { params, name };
+    const el = document.getElementById('mslot-b-name');
+    if (el) el.textContent = name.startsWith('✦ ') ? name.slice(2) : name;
+    showToast('Captured as B', 1200);
+  }
+  // Auto-reset blend to 0 when capturing A, 1 when capturing B
+  const blendEl = document.getElementById('morph-blend');
+  if (blendEl) {
+    blendEl.value = slot === 'a' ? 0 : 1;
+    document.getElementById('morph-blend-val').textContent = blendEl.value;
+  }
+}
+
+function swapMorphSlots() {
+  [_morphA, _morphB] = [_morphB, _morphA];
+  const aEl = document.getElementById('mslot-a-name');
+  const bEl = document.getElementById('mslot-b-name');
+  if (aEl) aEl.textContent = _morphA ? (_morphA.name.startsWith('✦ ') ? _morphA.name.slice(2) : _morphA.name) : '—';
+  if (bEl) bEl.textContent = _morphB ? (_morphB.name.startsWith('✦ ') ? _morphB.name.slice(2) : _morphB.name) : '—';
+  // Re-apply blend with swapped slots
+  _onMorphBlend();
+  showToast('A ↔ B swapped', 1000);
+}
+
+function _onMorphBlend() {
+  const blendEl = document.getElementById('morph-blend');
+  if (!blendEl) return;
+  const t = parseFloat(blendEl.value);
+  const valEl = document.getElementById('morph-blend-val');
+  if (valEl) valEl.textContent = t.toFixed(2);
+  if (!_morphA || !_morphB) {
+    showToast('Capture A and B first', 1400);
+    return;
+  }
+  // Interpolate only params from active groups
+  const result = {};
+  SLIDER_GROUPS.forEach(g => {
+    if (!_morphGroupMask.has(g.name)) return;
+    g.sliders.forEach(s => {
+      const aVal = (_morphA.params[s.label] !== undefined) ? _morphA.params[s.label] : s.def;
+      const bVal = (_morphB.params[s.label] !== undefined) ? _morphB.params[s.label] : s.def;
+      result[s.label] = aVal + (bVal - aVal) * t;
+    });
+  });
+  applyParams(result);
+  _debouncedSend(result);
+}
+
+function setMorphMask(preset) {
+  if (preset === 'all') {
+    _morphGroupMask = new Set(SLIDER_GROUPS.map(g => g.name));
+  } else if (preset === 'none') {
+    _morphGroupMask = new Set();
+  } else if (preset === 'shape') {
+    _morphGroupMask = new Set(['SHAPE', 'CAMERA / SQUISH', 'COLOR']);
+  } else if (preset === 'motion') {
+    _morphGroupMask = new Set(['MOVEMENT', 'FLUID PHYSICS', 'BLOB INTERACTION']);
+  } else if (preset === 'surface') {
+    _morphGroupMask = new Set(['SPIKES / WAVES', 'BREATHING', 'PIXEL / LED MATRIX']);
+  } else if (preset === 'color') {
+    _morphGroupMask = new Set(['COLOR']);
+  }
+  _updateMorphMaskUI();
+}
+
+function _toggleMorphGroup(groupName) {
+  if (_morphGroupMask.has(groupName)) _morphGroupMask.delete(groupName);
+  else _morphGroupMask.add(groupName);
+  _updateMorphMaskUI();
+}
+
+function _updateMorphMaskUI() {
+  document.querySelectorAll('.morph-mask-chip').forEach(chip => {
+    chip.classList.toggle('active', _morphGroupMask.has(chip.dataset.group));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Randomize / Reset
+// ---------------------------------------------------------------------------
+function randomizeParams() {
+  const params = {};
+  SLIDER_GROUPS.forEach(g => g.sliders.forEach(s => {
+    const v = s.min + Math.random() * (s.max - s.min);
+    // Snap to step granularity
+    params[s.label] = Math.round(v / s.step) * s.step;
+  }));
+  applyParams(params);
+  send({ type: 'set_params', params });
+  _historyPush();
+  showToast('✦ randomized', 1600);
+}
+
+function resetParams() {
+  const params = {};
+  SLIDER_GROUPS.forEach(g => g.sliders.forEach(s => { params[s.label] = s.def; }));
+  applyParams(params);
+  send({ type: 'set_params', params });
+  _historyPush();
+  showToast('⌂ reset to defaults', 1600);
+}
+
+// ---------------------------------------------------------------------------
+// Debounced network send — batches slider changes within one rAF tick
+// (keeps local applyParams() instant; prevents 60+ msgs/sec during drag)
+// ---------------------------------------------------------------------------
+let _pendingSend = {}, _sendRaf = null;
+function _debouncedSend(params) {
+  Object.assign(_pendingSend, params);
+  if (!_sendRaf) {
+    _sendRaf = requestAnimationFrame(() => {
+      if (Object.keys(_pendingSend).length > 0) {
+        send({ type: 'set_params', params: _pendingSend });
+      }
+      _pendingSend = {};
+      _sendRaf = null;
+      _scheduleHistoryPush();   // debounced history snapshot after drag settles
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Toast — brief status notification
+// ---------------------------------------------------------------------------
+let _toastTimer = null;
+function showToast(msg, duration = 2000) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => el.classList.remove('show'), duration);
+}
+
+// ---------------------------------------------------------------------------
+// Path picker — visual grid of named path shapes with canvas previews
+// ---------------------------------------------------------------------------
+
+// Draw the path curve onto a small canvas for the button thumbnail
+function drawPathPreview(canvas, path) {
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  if (path.id === 0) {
+    // "none" — just a centered dot
+    ctx.fillStyle = '#4ade80';
+    ctx.globalAlpha = 0.6;
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    return;
+  }
+
+  // Sample the path over two full cycles (t drives the parametric equation)
+  // We normalise the bounding box to fill the canvas with some padding
+  const steps = 300;
+  const tMax = (2 * Math.PI * 2) / 0.3; // simulate 2 cycles at spd=0.3
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * tMax;
+    const { dx, dy } = path.fn(t, 0.3, 1.0); // amt=1 so we get raw shape
+    pts.push({ x: dx, y: dy });
+  }
+
+  // Find bounding box
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  pts.forEach(p => {
+    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+  });
+  const pad = 4;
+  const rx = maxX - minX || 1, ry = maxY - minY || 1;
+  const scale = Math.min((w - pad * 2) / rx, (h - pad * 2) / ry);
+  const offX = pad + ((w - pad * 2) - rx * scale) / 2 - minX * scale;
+  const offY = pad + ((h - pad * 2) - ry * scale) / 2 - minY * scale;
+
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.85;
+  ctx.beginPath();
+  pts.forEach((p, i) => {
+    const px = p.x * scale + offX;
+    const py = p.y * scale + offY;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+
+  // Draw start dot
+  ctx.fillStyle = '#4ade80';
+  ctx.globalAlpha = 1;
+  const sp = pts[0];
+  ctx.beginPath();
+  ctx.arc(sp.x * scale + offX, sp.y * scale + offY, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// Highlight the currently selected path button (called after preset loads, applyParams, etc.)
+function syncPathPicker() {
+  const cur = Math.round(_R.groupPattern || 0);
+  document.querySelectorAll('.path-btn').forEach(btn => {
+    btn.classList.toggle('active', parseInt(btn.dataset.pathId) === cur);
+  });
+}
+
+// Build the path picker grid and insert into the given container element
+function buildPathPicker(container) {
+  const picker = document.createElement('div');
+  picker.className = 'path-picker';
+
+  GROUP_PATHS.forEach(path => {
+    const btn = document.createElement('button');
+    btn.className = 'path-btn';
+    btn.dataset.pathId = path.id;
+    if (Math.round(_R.groupPattern || 0) === path.id) btn.classList.add('active');
+
+    const cv = document.createElement('canvas');
+    cv.width = 44; cv.height = 34;
+    drawPathPreview(cv, path);
+
+    const lbl = document.createElement('span');
+    lbl.className = 'path-lbl';
+    lbl.textContent = path.name;
+
+    btn.appendChild(cv);
+    btn.appendChild(lbl);
+
+    btn.addEventListener('click', () => {
+      applyParams({ 'Group Pattern': path.id });
+      _debouncedSend({ 'Group Pattern': path.id });
+      syncPathPicker();
+    });
+
+    picker.appendChild(btn);
+  });
+
+  container.appendChild(picker);
+}
+
+// ---------------------------------------------------------------------------
+// Build UI
+// ---------------------------------------------------------------------------
+function buildGroups() {
+  const container = document.getElementById('groups');
+  SLIDER_GROUPS.forEach(g => {
+    const div = document.createElement('div');
+    // Restore saved open/closed state from localStorage, fallback to group default
+    const savedState = localStorage.getItem('blob-group-' + g.name);
+    const isOpen = savedState !== null ? savedState === '1' : !!g.open;
+    div.className = 'group' + (isOpen ? ' open' : '');
+    div.innerHTML = `<div class="group-hdr">
+      <span class="group-hdr-label">${g.name}</span>
+      <span class="group-hdr-arrow">▼</span>
+    </div><div class="group-body"></div>`;
+    div.querySelector('.group-hdr').addEventListener('click', () => {
+      div.classList.toggle('open');
+      localStorage.setItem('blob-group-' + g.name, div.classList.contains('open') ? '1' : '0');
+    });
+    const body = div.querySelector('.group-body');
+    if (g.customHTML === 'path-picker') buildPathPicker(body);
+    g.sliders.forEach(s => {
+      const row = document.createElement('div');
+      row.className = 'srow';
+      const steps = Math.round((s.max - s.min) / s.step);
+      row.innerHTML = `
+        <div class="srow-name">${s.label}</div>
+        <input type="range" min="${s.min}" max="${s.max}" step="${s.step}"
+               value="${s.def}" data-label="${s.label}">
+        <div class="srow-val">${s.fmt(s.def)}</div>`;
+      const inp = row.querySelector('input');
+      const valEl = row.querySelector('.srow-val');
+      inp.addEventListener('input', () => {
+        const v = parseFloat(inp.value);
+        valEl.textContent = s.fmt(v);
+        applyParams({ [s.label]: v }); // instant local update
+        _debouncedSend({ [s.label]: v }); // batched network send (≤1 per rAF)
+      });
+
+      // ── Tap value label to type an exact number ──────────────────────────
+      valEl.addEventListener('click', () => {
+        if (valEl.querySelector('.val-edit')) return; // already editing
+
+        const decimals = (s.step.toString().split('.')[1] || '').length;
+        const current  = parseFloat(inp.value);
+
+        const numIn = document.createElement('input');
+        numIn.type = 'text';
+        numIn.inputMode = 'decimal';
+        numIn.className = 'val-edit';
+        numIn.value = current.toFixed(decimals);
+        valEl.textContent = '';
+        valEl.appendChild(numIn);
+        numIn.focus();
+        numIn.select();
+        // Scroll into view so mobile keyboard doesn't hide it
+        setTimeout(() => numIn.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 150);
+
+        function commit() {
+          let v = parseFloat(numIn.value.replace(',', '.'));
+          if (isNaN(v)) v = current;
+          v = Math.max(s.min, Math.min(s.max, v));
+          v = parseFloat(v.toFixed(decimals));
+          inp.value = v;
+          valEl.textContent = s.fmt(v);
+          applyParams({ [s.label]: v });
+          send({ type: 'set_params', params: { [s.label]: v } });
+        }
+
+        numIn.addEventListener('keydown', e => {
+          if (e.key === 'Enter')  { e.preventDefault(); numIn.blur(); }
+          if (e.key === 'Escape') { valEl.textContent = s.fmt(current); }
+        });
+        numIn.addEventListener('blur', commit);
+      });
+
+      _sliderEls[s.label] = { input: inp, valEl, fmt: s.fmt };
+      body.appendChild(row);
+    });
+    container.appendChild(div);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Preset system — load from API, apply locally, save to server
+// ---------------------------------------------------------------------------
+
+// Returns current slider values as a params dict for saving
+function getCurrentParams() {
+  const p = {};
+  SLIDER_GROUPS.forEach(g => g.sliders.forEach(s => {
+    const el = _sliderEls[s.label];
+    if (el) p[s.label] = parseFloat(el.input.value);
+  }));
+  // Path picker is not a slider — add explicitly so presets capture the chosen path
+  p['Group Pattern'] = Math.round(_R.groupPattern || 0);
+  return p;
+}
+
+// Inline save row — replaces window.prompt for mobile-friendly preset naming
+function _doSavePreset(name) {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  const params = getCurrentParams();
+  _lsSaveLocal(trimmed, params);
+  loadPresets();
+  fetch('/presets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: trimmed, params }),
+  })
+  .then(r => r.json())
+  .then(d => { if (d.ok) { _lsDeleteLocal(trimmed); loadPresets(); } })
+  .catch(() => {});
+  showToast(`Saved "${trimmed}"`, 2200);
+}
+
+function _openSaveInline() {
+  const wrap = document.getElementById('save-inline');
+  const inp  = document.getElementById('save-name-input');
+  wrap.classList.add('show');
+  inp.value = '';
+  inp.focus();
+  inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function _closeSaveInline() {
+  document.getElementById('save-inline').classList.remove('show');
+}
+
+// Wire up save-inline buttons (called once after DOM is ready)
+function _initSaveInline() {
+  const inp    = document.getElementById('save-name-input');
+  const okBtn  = document.getElementById('save-ok-btn');
+  const canBtn = document.getElementById('save-cancel-btn');
+  okBtn.addEventListener('click', () => {
+    _doSavePreset(inp.value);
+    _closeSaveInline();
+  });
+  canBtn.addEventListener('click', _closeSaveInline);
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter')  { e.preventDefault(); _doSavePreset(inp.value); _closeSaveInline(); }
+    if (e.key === 'Escape') { _closeSaveInline(); }
+  });
+}
+
+// Rebuild the preset strip from _presets dict
+// ---------------------------------------------------------------------------
+// Preset accordion panel — 5 collapsible sections
+// ---------------------------------------------------------------------------
+const PCAT_DEFS = [
+  { id: 'recent',      label: 'RECENT',        dot: '·',  openDef: true  },
+  { id: 'mine',        label: 'MY PRESETS',     dot: '★',  openDef: true  },
+  { id: 'expressions', label: 'EXPRESSIONS',    dot: '✦',  openDef: false },
+  { id: 'visuals',     label: 'SHAPES & MOODS', dot: '○',  openDef: false },
+  { id: 'follow',      label: 'FOLLOW PATHS',   dot: '↻',  openDef: false },
+];
+const _LS_PCAT_KEY = 'blob-studio-pcat-open';
+function _pcatGetOpen() {
+  try { return JSON.parse(localStorage.getItem(_LS_PCAT_KEY) || 'null') || {}; }
+  catch { return {}; }
+}
+function _pcatSetOpen(id, open) {
+  const st = _pcatGetOpen(); st[id] = open;
+  try { localStorage.setItem(_LS_PCAT_KEY, JSON.stringify(st)); } catch {}
+}
+function _classifyPreset(name, isBuiltin) {
+  if (name.startsWith('✦ ')) return 'expressions';
+  if (!isBuiltin)             return 'mine';
+  if (name.startsWith('Follow')) return 'follow';
+  return 'visuals';
+}
+
+function _buildPresetChip(container, name, localNames, recentSet) {
+  const isLocal  = localNames.has(name) && !_serverPresetNames.has(name);
+  const isRecent = recentSet.has(name);
+  const wrap = document.createElement('span');
+  wrap.style.cssText = 'display:inline-flex;align-items:center;gap:0;flex-shrink:0';
+  const btn = document.createElement('button');
+  btn.className = 'preset-btn' + (isLocal ? ' local' : '') + (isRecent ? ' recent' : '');
+  // Strip ✦ prefix inside Expressions section (header already marks it)
+  btn.textContent = name.startsWith('✦ ') ? name.slice(2) : name;
+  btn.dataset.name = name;
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const params = _presets[name];
+    if (params) applyParams(params);
+    send({ type: 'preset', name });
+    _lsAddToHistory(name);
+    _historyPush();
+    // Refresh Recent section to reflect the new usage order
+    buildPresetPanel();
+  });
+  wrap.appendChild(btn);
+  // × delete for non-builtin presets only
+  const canDelete = isLocal || (!_serverBuiltinNames.has(name) && _serverPresetNames.has(name));
+  if (canDelete) {
+    const del = document.createElement('button');
+    del.className = 'preset-del';
+    del.textContent = '×';
+    del.title = `Delete "${name}"`;
+    del.addEventListener('click', e => {
+      e.stopPropagation();
+      if (!confirm(`Delete preset "${name}"?`)) return;
+      _lsDeleteLocal(name);
+      fetch(`/presets/${encodeURIComponent(name)}`, { method: 'DELETE' }).catch(() => {});
+      loadPresets();
+    });
+    wrap.appendChild(del);
+  }
+  container.appendChild(wrap);
+}
+
+function buildPresetPanel() {
+  const panel    = document.getElementById('preset-panel');
+  panel.innerHTML = '';
+  const localNames  = new Set(Object.keys(_lsGetLocal()));
+
+  // Show/hide sync button badge based on unsynced local presets
+  const syncBtn = document.getElementById('sync-btn');
+  if (syncBtn) {
+    const pendingCount = localNames.size;
+    syncBtn.textContent = pendingCount > 0 ? `⇅ sync (${pendingCount})` : '⇅ sync';
+    syncBtn.style.borderColor = pendingCount > 0 ? 'var(--amber)' : '';
+    syncBtn.style.color       = pendingCount > 0 ? 'var(--amber)' : '';
+  }
+  const recentArr   = _lsGetHistory();   // ordered most-recent-first
+  const recentSet   = new Set(recentArr);
+  const openState   = _pcatGetOpen();
+
+  // Build category buckets
+  const cats = { recent: [], mine: [], expressions: [], visuals: [], follow: [] };
+  recentArr.forEach(n => { if (_presets[n]) cats.recent.push(n); });
+  Object.keys(_presets).forEach(name => {
+    const cat = _classifyPreset(name, _serverBuiltinNames.has(name));
+    cats[cat].push(name);
+  });
+
+  PCAT_DEFS.forEach(def => {
+    const names  = cats[def.id] || [];
+    if (names.length === 0 && def.id !== 'mine') return; // hide empty sections except My Presets
+    const isOpen = (openState[def.id] !== undefined) ? openState[def.id] : def.openDef;
+
+    const sec = document.createElement('div');
+    sec.className = 'pcat' + (isOpen ? ' open' : '');
+
+    // Header
+    const hdr = document.createElement('div');
+    hdr.className = 'pcat-hdr';
+    hdr.innerHTML = `<span class="pcat-dot">${def.dot}</span>
+      <span class="pcat-name">${def.label}</span>
+      <span class="pcat-count">${names.length}</span>
+      <span class="pcat-chevron">▾</span>`;
+    hdr.addEventListener('click', () => {
+      const nowOpen = !sec.classList.contains('open');
+      sec.classList.toggle('open', nowOpen);
+      _pcatSetOpen(def.id, nowOpen);
+    });
+    sec.appendChild(hdr);
+
+    // Body with chip row
+    const body = document.createElement('div');
+    body.className = 'pcat-body';
+    const chips = document.createElement('div');
+    chips.className = 'pcat-chips';
+
+    if (names.length === 0) {
+      const empty = document.createElement('span');
+      empty.style.cssText = 'font:400 10px/1 system-ui;color:var(--dim);padding:2px';
+      empty.textContent = 'none yet — save one below';
+      chips.appendChild(empty);
+    } else {
+      names.forEach(name => _buildPresetChip(chips, name, localNames, recentSet));
+    }
+    // ＋ save button lives in the My Presets section
+    if (def.id === 'mine') {
+      const saveBtn = document.createElement('button');
+      saveBtn.className = 'preset-btn';
+      saveBtn.textContent = '＋ save';
+      saveBtn.style.cssText = 'border-color:var(--green);color:var(--green);flex-shrink:0';
+      saveBtn.addEventListener('click', () => _openSaveInline());
+      chips.appendChild(saveBtn);
+    }
+    body.appendChild(chips);
+    sec.appendChild(body);
+    panel.appendChild(sec);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// localStorage preset layer — so presets survive offline use and Render redeploys.
+// Server presets (built-ins + saved) take priority over local-only ones.
+// ---------------------------------------------------------------------------
+const _LS_PRESETS_KEY = 'blob-studio-presets';
+const _LS_LOCAL_KEY   = 'blob-studio-local-presets'; // user-created, not yet confirmed on server
+
+function _lsGetSaved() {
+  try { return JSON.parse(localStorage.getItem(_LS_PRESETS_KEY) || '{}'); }
+  catch { return {}; }
+}
+function _lsCacheSaved(presets) {
+  // Cache the full server preset dict locally so it works offline next load
+  try { localStorage.setItem(_LS_PRESETS_KEY, JSON.stringify(presets)); } catch {}
+}
+function _lsGetLocal() {
+  try { return JSON.parse(localStorage.getItem(_LS_LOCAL_KEY) || '{}'); }
+  catch { return {}; }
+}
+function _lsSaveLocal(name, params) {
+  const p = _lsGetLocal(); p[name] = params;
+  try { localStorage.setItem(_LS_LOCAL_KEY, JSON.stringify(p)); } catch {}
+}
+function _lsDeleteLocal(name) {
+  const p = _lsGetLocal(); delete p[name];
+  try { localStorage.setItem(_LS_LOCAL_KEY, JSON.stringify(p)); } catch {}
+}
+
+// Tracks which preset names came from the server (to show × only on local-only ones)
+let _serverPresetNames = new Set();
+// Tracks which preset names are built-in (cannot be exported as user presets)
+let _serverBuiltinNames = new Set();
+
+// Fetch presets from server API, merge with localStorage cache, rebuild strip
+async function loadPresets() {
+  // Start with what we cached last time (works offline immediately)
+  const cached = _lsGetSaved();
+  const local   = _lsGetLocal();
+  _presets = { ...cached, ...local };
+  buildPresetPanel();
+
+  try {
+    const r = await fetch('/presets', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    const data = await r.json();
+    const serverMap = {};
+    data.presets.forEach(p => { serverMap[p.name] = p.params; });
+    _serverPresetNames = new Set(Object.keys(serverMap));
+    _serverBuiltinNames = new Set(data.presets.filter(p => p.builtin).map(p => p.name));
+    _lsCacheSaved(serverMap);           // update offline cache
+    _presets = { ...local, ...serverMap }; // server wins on name collision
+    buildPresetPanel();
+
+    // Auto-sync any local-only presets to the server now that we're connected
+    await _syncLocalToServer();
+  } catch (e) {
+    // Server not reachable — using localStorage cache + local-only presets
+    console.warn('[presets] server unavailable — using cached + local presets');
+    _serverPresetNames = new Set(Object.keys(cached));
+  }
+}
+
+// Push all localStorage-only presets to the server in one bulk request.
+// Called automatically on page load and via the manual sync button.
+async function _syncLocalToServer() {
+  const local = _lsGetLocal();
+  const entries = Object.entries(local);
+  if (entries.length === 0) return 0;
+
+  const payload = entries.map(([name, params]) => ({ name, params }));
+  try {
+    const r = await fetch('/presets/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!r.ok) return 0;
+    const d = await r.json();
+    if (d.saved > 0) {
+      // Remove successfully synced presets from local-only store
+      entries.forEach(([name]) => _lsDeleteLocal(name));
+      // Refresh from server to get the canonical list
+      const r2 = await fetch('/presets', { cache: 'no-store' });
+      if (r2.ok) {
+        const data2 = await r2.json();
+        const serverMap2 = {};
+        data2.presets.forEach(p => { serverMap2[p.name] = p.params; });
+        _serverPresetNames = new Set(Object.keys(serverMap2));
+        _serverBuiltinNames = new Set(data2.presets.filter(p => p.builtin).map(p => p.name));
+        _lsCacheSaved(serverMap2);
+        _presets = { ...serverMap2 };
+        buildPresetPanel();
+      }
+    }
+    return d.saved || 0;
+  } catch {
+    return 0;
+  }
+}
+
+// Manual sync: push local-only presets to server and notify user
+async function syncPresetsToServer() {
+  const localCount = Object.keys(_lsGetLocal()).length;
+  if (localCount === 0) {
+    showToast('All presets already synced to server', 2000);
+    return;
+  }
+  showToast(`Syncing ${localCount} preset(s)…`, 1500);
+  const synced = await _syncLocalToServer();
+  if (synced > 0) {
+    showToast(`Synced ${synced} preset(s) to server`, 2500);
+  } else {
+    showToast('Sync failed — server unreachable', 2500);
+  }
+}
+
+// Export user-saved presets as JSON — paste into Render's SAVED_PRESETS env var
+function exportPresets() {
+  const userPresets = Object.entries(_presets)
+    .filter(([name]) => !_serverBuiltinNames.has(name))
+    .map(([name, params]) => ({ name, panel: params }));
+  if (userPresets.length === 0) {
+    showToast('No user presets to export', 2000);
+    return;
+  }
+  const json = JSON.stringify(userPresets);
+  navigator.clipboard.writeText(json)
+    .then(() => showToast(`${userPresets.length} preset(s) copied — paste as SAVED_PRESETS on Render`, 3500))
+    .catch(() => prompt('Copy this JSON and paste as SAVED_PRESETS env var on Render:', json));
+}
+
+// ---------------------------------------------------------------------------
+// Recently-used history — last 8 preset names (most-recent first)
+// ---------------------------------------------------------------------------
+const _LS_HISTORY_KEY = 'blob-studio-recent';
+const _LS_HISTORY_MAX = 8;
+
+function _lsGetHistory() {
+  try { return JSON.parse(localStorage.getItem(_LS_HISTORY_KEY) || '[]'); }
+  catch { return []; }
+}
+function _lsAddToHistory(name) {
+  let hist = _lsGetHistory().filter(n => n !== name);
+  hist.unshift(name);
+  if (hist.length > _LS_HISTORY_MAX) hist = hist.slice(0, _LS_HISTORY_MAX);
+  try { localStorage.setItem(_LS_HISTORY_KEY, JSON.stringify(hist)); } catch {}
+}
+
+// ---------------------------------------------------------------------------
+// Download user presets as a .json file
+// ---------------------------------------------------------------------------
+function downloadPresets() {
+  const userPresets = Object.entries(_presets)
+    .filter(([name]) => !_serverBuiltinNames.has(name))
+    .map(([name, params]) => ({ name, panel: params }));
+  if (userPresets.length === 0) {
+    showToast('No user presets to download', 2000);
+    return;
+  }
+  const blob = new Blob([JSON.stringify(userPresets, null, 2)], { type: 'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = 'blob-presets.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast(`Downloaded ${userPresets.length} preset(s)`, 2200);
+}
+
+// ---------------------------------------------------------------------------
+// Import presets from a .json file
+// ---------------------------------------------------------------------------
+function importPresetsFromFile() {
+  document.getElementById('preset-import-input').click();
+}
+
+function _handlePresetImport(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      const items = Array.isArray(data) ? data : [data];
+      let count = 0;
+      items.forEach(item => {
+        const name   = (item.name || '').trim();
+        const params = item.panel || item.params || {};
+        if (!name || Object.keys(params).length === 0) return;
+        _lsSaveLocal(name, params);
+        // Also try to push to server
+        fetch('/presets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, params }),
+        }).then(r => r.json()).then(d => { if (d.ok) _lsDeleteLocal(name); }).catch(() => {});
+        count++;
+      });
+      loadPresets();
+      showToast(`Imported ${count} preset(s)`, 2500);
+    } catch {
+      showToast('Import failed — invalid JSON', 2500);
+    }
+    // Reset input so the same file can be re-imported
+    event.target.value = '';
+  };
+  reader.readAsText(file);
+}
+
+// Legacy shim — called from init sequence below
+function buildPresets() { /* replaced by loadPresets() */ }
+
+function syncStateButtons(state) {
+  document.querySelectorAll('.state-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.state === state);
+  });
+}
+
+function applyParams(params) {
+  for (const [label, val] of Object.entries(params)) {
+    const el = _sliderEls[label];
+    if (el) {
+      el.input.value = val;
+      el.valEl.textContent = el.fmt(parseFloat(val));
+    }
+    // Mirror into local _R for immediate WebGL feedback (all normalized)
+    const k = label.replace(/ /g,'');
+    if (k === 'BaseRadius')      _R.baseRadius      = val;
+    if (k === 'BlobCount')       _R.nBlobs          = val;
+    if (k === 'Spread')          _R.spread          = val;
+    if (k === 'Threshold')       _R.threshold       = val;
+    if (k === 'CenterY')         _R.centerY         = val;
+    if (k === 'SquishX')         _R.squishX         = val;
+    if (k === 'SquishY')         _R.squishY         = val;
+    if (k === 'Zoom')            _R.zoom            = val;
+    if (k === 'Formation')       _R.formation       = val;
+    if (k === 'CenterBlob')      _R.centerBlob      = val;
+    if (k === 'BreathAmount')    _R.breathAmt       = val;
+    if (k === 'BreathSpeed')     _R.breathSpeed     = val;
+    if (k === 'DeepFreq')        _R.varBreathFreq   = val;
+    if (k === 'DeepDepth')       _R.varBreathDepth  = val;
+    if (k === 'GroupPattern')    { _R.groupPattern   = val; syncPathPicker(); }
+    if (k === 'GroupAmount')     _R.groupAmount     = val;
+    if (k === 'PathRotation')    _R.pathRotation    = val;
+    if (k === 'FollowDelay')     _R.followDelay     = val;
+    if (k === 'MarchMode')       _R.marchMode       = val;
+    if (k === 'MarchSpacing')    _R.marchSpacing    = val;
+    if (k === 'CenterPull')      _R.centerPull      = val;
+    if (k === 'PathSmooth')      { _R.pathSmooth     = val; _smoothedTargets = null; }
+    if (k === 'PhaseSpread')     _R.phaseSpread     = val;
+    if (k === 'Pattern')         _R.pattern         = val;
+    if (k === 'MoveSpeed')       _R.moveSpeed       = val;
+    if (k === 'PatternSpeed')    _R.patternSpeed    = val;
+    if (k === 'PatternAmount')   _R.patternAmount   = val;
+    if (k === 'OrbitSpeed')      _R.orbitSpeed      = val;
+    if (k === 'FloatSpeed')      _R.floatSpeed      = val;
+    if (k === 'FloatAmount')     _R.floatAmount     = val;
+    if (k === 'NoiseSpeed')      _R.noiseSpeed      = val;
+    if (k === 'NoiseAmount')     _R.noiseAmount     = val;
+    if (k === 'SpikeCount')      _R.spikeCount      = val;
+    if (k === 'SpikeLength')     _R.spikeLength     = val;
+    if (k === 'SpikeSpeed')      _R.spikeSpeed      = val;
+    if (k === 'SpikeRandomness') _R.spikeRandomness = val;
+    if (k === 'WaveAmount')      _R.waveAmount      = val;
+    if (k === 'WaveFrequency')   _R.waveFreq        = val;
+    if (k === 'WaveSpeed')       _R.waveSpeed       = val;
+    if (k === 'Glow')            _R.glow            = val;
+    if (k === 'Turbulence')      _R.turbulence      = val;
+    if (k === 'Viscosity')       _R.viscosity       = val;
+    if (k === 'Gravity')         _R.gravity         = val;
+    if (k === 'SurfaceTension')  _R.surfaceTension  = val;
+    if (k === 'Fluidity')        _R.fluidity        = val;
+    if (k === 'LavaMode')        _R.lavaMode        = val;
+    if (k === 'BlobAttract')     _R.blobAttract     = val;
+    if (k === 'BlobRepel')       _R.blobRepel       = val;
+    if (k === 'BlobSwirl')       _R.blobSwirl       = val;
+    if (k === 'Alignment')       _R.alignment       = val;
+    if (k === 'SpeedLimit')      _R.speedLimit      = val;
+    if (k === 'SpringStiffness') _R.springStiffness = val;
+    if (k === 'SpringDamping')   _R.springDamping   = val;
+    if (k === 'Particles')       _R.particleCount   = val;
+    if (k === 'ParticleLife')    _R.particleLife    = val;
+    if (k === 'ParticlePull')    _R.particlePull    = val;
+    if (k === 'ParticleRepel')   _R.particleRepel   = val;
+    if (k === 'ParticleSpeed')   _R.particleSpeed   = val;
+    if (k === 'ParticleSpread')  _R.particleSpread  = val;
+    if (k === 'TransitionSpeed') _R.transitionSpeed = val;
+    if (k === 'PixelGrid')       _R.pixelGrid       = val;
+    if (k === 'LEDGap')          _R.ledGap          = val;
+    if (k === 'BlobHue')         _R.blobHue         = val;
+    if (k === 'Saturation')      _R.blobSat         = val;
+    if (k === 'Lightness')       _R.blobLight       = val;
+    if (k === 'PulseAmount')     _R.pulseAmount     = val;
+    if (k === 'PulseRate')       _R.pulseRate       = val;
+    if (k === 'PulseShape')      _R.pulseShape      = val;
+    if (k === 'PulseSync')       _R.pulseSync       = val;
+    if (k === 'PulseDecay')      _R.pulseDecay      = val;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Physics engine — spring dynamics, formations, patterns, interaction
+// ---------------------------------------------------------------------------
+
+// Per-blob spring state: {x, y, vx, vy}
+let _blobStates = [];
+let _prevN = -1, _prevFormation = -1, _prevPattern = -1;
+// Smoothed target positions for Path Smooth (IIR lag filter — TD-style Lag CHOP)
+let _smoothedTargets = null;
+
+// Pattern-specific persistent state
+let _wanderTimer = 0, _wanderTX = 0, _wanderTY = 0; // wander
+let _lavaHeat = [];      // per-blob heat [0..1]
+let _scatterAngles = []; // per-blob golden-angle directions
+let _swarmTargets = [];  // per-blob [{tx, ty, dur, elapsed}]
+
+// Variable / deep breath state
+let _deepBreathTimer = 0;  // seconds since last deep breath trigger
+let _deepBreathPhase = -1; // -1 = resting, 0..1 = progress through the cycle
+
+// Particle state
+const _particles = [];   // [{x,y,vx,vy,r,life,maxLife}]
+let _pTimer = 0;
+const _pCanvas = document.getElementById('particle-canvas');
+const _pCtx = _pCanvas.getContext('2d');
+
+// Critically damped spring — matches Python's _spring_lerp
+function _springLerp(curr, tgt, vel, dt, k, c) {
+  const accel = k * (tgt - curr) - c * vel;
+  vel += accel * dt;
+  return [curr + vel * dt, vel];
+}
+
+// Deterministic hash for seeded random-ish values
+function _hr(seed) {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+// Formation base positions — matches Python engine formations exactly
+function _formationPositions(n, formation, spread, cx, cy) {
+  const pos = [], f = Math.round(formation);
+  if (f === 0) {                      // ring
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2 + 0.3;
+      pos.push({ x: cx + Math.cos(a) * spread, y: cy + Math.sin(a) * spread });
+    }
+  } else if (f === 1) {               // cluster — Fibonacci / golden-angle disk
+    // Golden angle (≈137.5°) gives maximally uniform spiral packing — no hash clumping.
+    // sqrt(i/n) ensures uniform area density across the disk (not center-heavy).
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < n; i++) {
+      const r = Math.sqrt((i + 0.5) / Math.max(n, 1)) * spread;
+      const a = i * goldenAngle;
+      pos.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+  } else if (f === 2) {               // random
+    for (let i = 0; i < n; i++) {
+      const r = _hr(i * 3 + 7) * spread, a = _hr(i * 3 + 13) * Math.PI * 2;
+      pos.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+  } else if (f === 3) {               // grid
+    const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+    const rows = Math.ceil(n / cols);
+    const step = spread * 2 / Math.max(cols, 1);
+    let idx = 0;
+    outer: for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        if (idx >= n) break outer;
+        pos.push({ x: cx - spread + col * step + step * 0.5, y: cy - spread + row * step + step * 0.5 });
+        idx++;
+      }
+    }
+  } else if (f === 4) {               // pairs
+    const half = Math.max(1, Math.floor(n / 2));
+    for (let i = 0; i < n; i++) {
+      const side = i < half ? -1 : 1;
+      const si = i < half ? i : i - half, sn = i < half ? half : n - half;
+      const a = si / Math.max(sn, 1) * Math.PI * 2 + 0.3;
+      pos.push({ x: cx + side * spread * 0.6 + Math.cos(a) * spread * 0.25, y: cy + Math.sin(a) * spread * 0.5 });
+    }
+  } else {                            // line (f===5)
+    for (let i = 0; i < n; i++) {
+      const t_ = (i / Math.max(n - 1, 1) - 0.5) * 2.0;
+      pos.push({ x: cx + t_ * spread, y: cy });
+    }
+  }
+  return pos;
+}
+
+// Initialize / re-initialize blob states when count or formation changes
+function _initBlobStates(n, formation, spread, cx, cy) {
+  const pos = _formationPositions(n, formation, spread, cx, cy);
+  _blobStates = pos.map(p => ({ x: p.x, y: p.y, vx: 0, vy: 0 }));
+  _lavaHeat = pos.map(() => Math.random() * 0.3);
+  _scatterAngles = pos.map((_, i) => i * Math.PI * 2 * 0.618033988); // golden angle
+  _swarmTargets = pos.map(p => ({ tx: p.x, ty: p.y, dur: 2.0, elapsed: Math.random() * 2.0 }));
+  _wanderTimer = 0; _wanderTX = 0; _wanderTY = 0;
+}
+
+// Compute the group center of mass position for this frame.
+// When groupAmount > 0, the ENTIRE formation travels through space as a unit —
+// individual blob targets are then computed relative to this moving center.
+function _computeGroupCenter(t, cx, cy) {
+  const pat = Math.round(_R.groupPattern || 0);
+  const amt = (_R.groupAmount || 0) * 0.38;   // scale: 1.0 → ~±38% canvas
+  if (pat === 0 || amt < 0.001) return { x: cx, y: cy };
+
+  const path = GROUP_PATHS[pat] || GROUP_PATHS[0];
+  const spd  = Math.max(0.02, _R.patternSpeed || 0.3);
+  let { dx, dy } = path.fn(t, spd, amt);
+
+  // Optional rotation — rotates the entire path shape in 2D
+  const rot = (_R.pathRotation || 0) * Math.PI / 180;
+  if (Math.abs(rot) > 0.001) {
+    const cosR = Math.cos(rot), sinR = Math.sin(rot);
+    const rdx = dx * cosR - dy * sinR;
+    const rdy = dx * sinR + dy * cosR;
+    dx = rdx; dy = rdy;
+  }
+
+  return { x: cx + dx, y: cy + dy };
+}
+
+// Compute target positions for this frame (pattern logic matches Python engine)
+function _computeTargets(n, t, dt, cx, cy) {
+  const spread = _R.spread;
+  const pat = Math.round(_R.pattern);
+  const spd = Math.max(0.01, _R.patternSpeed);
+  const amt = _R.patternAmount;
+  const tau = Math.PI * 2;
+
+  // Formation base + orbit rotation
+  const basePos = _formationPositions(n, _R.formation, spread, cx, cy);
+  const orbitAngle = t * _R.orbitSpeed;
+  const cos_o = Math.cos(orbitAngle), sin_o = Math.sin(orbitAngle);
+
+  const targets = basePos.map((p, i) => {
+    let bx = p.x, by = p.y;
+    if (_R.orbitSpeed > 0.001) {
+      const dx = bx - cx, dy = by - cy;
+      bx = cx + dx * cos_o - dy * sin_o;
+      by = cy + dx * sin_o + dy * cos_o;
+    }
+    const floatY = _R.floatAmount > 0
+      ? Math.sin(t * _R.floatSpeed * tau + i * 1.2) * _R.floatAmount : 0;
+    return { x: bx, y: by + floatY, bx, by: by + floatY };
+  });
+
+  if (pat === 0) {
+    // none — just formation + orbit + float (already done above)
+  } else if (pat === 1) {             // figure_eight
+    const ox = Math.sin(t * spd * tau) * amt;
+    const oy = Math.sin(t * spd * tau * 2.0) * amt * 0.5;
+    targets.forEach(t_ => { t_.x += ox; t_.y += oy; });
+  } else if (pat === 2) {             // wander (whole system moves together)
+    _wanderTimer += dt;
+    if (_wanderTimer > 2.0 / spd) {
+      _wanderTimer = 0;
+      _wanderTX = (Math.random() * 2 - 1) * amt;
+      _wanderTY = (Math.random() * 2 - 1) * amt;
+    }
+    const ef = 1 - Math.exp(-spd * 2.0 * _wanderTimer);
+    targets.forEach(t_ => { t_.x += _wanderTX * ef; t_.y += _wanderTY * ef; });
+  } else if (pat === 3) {             // circle (each blob offset on ring)
+    targets.forEach((t_, i) => {
+      const a = t * spd * tau + (i / n) * tau;
+      t_.x += Math.cos(a) * amt; t_.y += Math.sin(a) * amt;
+    });
+  } else if (pat === 4) {             // breathe_drift
+    const ox = Math.sin(t * spd * 0.7) * amt * 0.4;
+    const oy = Math.sin(t * spd * 0.5) * amt;
+    targets.forEach(t_ => { t_.x += ox; t_.y += oy; });
+  } else if (pat === 5) {             // sway
+    const ox = Math.sin(t * spd * tau) * amt;
+    const oy = Math.abs(Math.sin(t * spd * tau)) * amt * 0.15;
+    targets.forEach(t_ => { t_.x += ox; t_.y += oy; });
+  } else if (pat === 6) {             // ellipse (tilted 2:1 orbit)
+    const tilt = 0.35, phase = t * spd * tau;
+    const ex = Math.cos(phase) * amt, ey = Math.sin(phase) * amt * 0.5;
+    const ct = Math.cos(tilt), st = Math.sin(tilt);
+    const ox = ex * ct - ey * st, oy = ex * st + ey * ct;
+    targets.forEach(t_ => { t_.x += ox; t_.y += oy; });
+  } else if (pat === 7) {             // drift (sine noise approximation)
+    const ox = Math.sin(t * spd * 3.14 + 43.7) * Math.cos(t * spd * 2.1 + 17.3) * amt * 2;
+    const oy = Math.sin(t * spd * 2.73 + 100.3) * Math.cos(t * spd * 1.7 + 83.1) * amt * 2;
+    targets.forEach(t_ => { t_.x += ox; t_.y += oy; });
+  } else if (pat === 8) {             // zigzag (triangle waves)
+    const px = (t * spd * 0.7) % 2.0, py = (t * spd * 0.5 + 0.5) % 2.0;
+    const tx = (1 - Math.abs(px - 1)) * 2 - 1, ty = (1 - Math.abs(py - 1)) * 2 - 1;
+    targets.forEach(t_ => { t_.x += tx * amt * 1.5; t_.y += ty * amt * 1.5; });
+  } else if (pat === 9) {             // flower / wave_orbit (3-petal wobble)
+    const base_a = t * spd * tau;
+    const wobble = 1 + Math.sin(base_a * 3) * 0.4;
+    targets.forEach((t_, i) => {
+      const a = base_a + (i / Math.max(n, 1)) * tau;
+      t_.x += Math.cos(a) * amt * wobble; t_.y += Math.sin(a) * amt * wobble;
+    });
+  } else if (pat === 10) {            // bounce
+    const bx_ = (t * spd * 0.8) % 4.0, by_ = (t * spd * 0.6 + 1.0) % 4.0;
+    const ox = (bx_ < 1 ? bx_ : bx_ < 3 ? 2 - bx_ : bx_ - 4) * amt * 2;
+    const oy = (by_ < 1 ? by_ : by_ < 3 ? 2 - by_ : by_ - 4) * amt * 2;
+    targets.forEach(t_ => { t_.x += ox; t_.y += oy; });
+  } else if (pat === 11) {            // pendulum
+    const swing = Math.sin(t * spd * tau);
+    const ox = swing * amt * 1.5, oy = -(1 - Math.abs(swing)) * amt * 0.5;
+    targets.forEach(t_ => { t_.x += ox; t_.y += oy; });
+  } else if (pat === 12) {            // lava (thermal simulation)
+    while (_lavaHeat.length < n) _lavaHeat.push(Math.random() * 0.3);
+    const grav = (_R.gravity || 0.12) * spd, buoy = grav * 1.8;
+    const lavaMode = Math.round(_R.lavaMode || 0);
+    targets.forEach((t_, i) => {
+      const bs = _blobStates[i] || t_;
+      let heat = _lavaHeat[i] || 0;
+      if (lavaMode === 0) {           // center mode
+        const dist = Math.sqrt((bs.x - cx) ** 2 + (bs.y - cy) ** 2);
+        heat = dist < spread * 1.2 ? Math.min(1, heat + dt * 0.8) : Math.max(0, heat - dt * 0.4);
+        t_.x = t_.bx + (bs.x - cx) * (heat - 0.4) * buoy * amt * 5;
+        t_.y = t_.by + (bs.y - cy) * (heat - 0.4) * buoy * amt * 5;
+      } else {                        // bottom mode (lava lamp)
+        heat = bs.y < cy ? Math.min(1, heat + dt * spd * 0.6) : Math.max(0, heat - dt * spd * 0.3);
+        t_.y = t_.by + (grav - buoy * heat) * amt * 4;
+      }
+      _lavaHeat[i] = heat;
+    });
+  } else if (pat === 13) {            // scatter (explode → hold → gather)
+    while (_scatterAngles.length < n) _scatterAngles.push(_scatterAngles.length * Math.PI * 2 * 0.618);
+    const cycle = 6.0 / spd, phase = (t % cycle) / cycle;
+    const sr = amt * 3.5;
+    targets.forEach((t_, i) => {
+      const sx = cx + Math.cos(_scatterAngles[i]) * sr;
+      const sy = cy + Math.sin(_scatterAngles[i]) * sr;
+      if (phase < 0.40) {
+        const et = 1 - (1 - phase / 0.40) ** 3;       // ease-out cubic
+        t_.x = t_.bx + (sx - t_.bx) * et; t_.y = t_.by + (sy - t_.by) * et;
+      } else if (phase < 0.60) {
+        t_.x = sx; t_.y = sy;
+      } else {
+        const et = (phase - 0.60) / 0.40;
+        const sm = et * et * (3 - 2 * et);             // smoothstep
+        t_.x = sx + (t_.bx - sx) * sm; t_.y = sy + (t_.by - sy) * sm;
+      }
+    });
+  } else if (pat === 14) {            // swarm (independent wanderers + periodic home)
+    while (_swarmTargets.length < n) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * amt * 2.0;
+      _swarmTargets.push({ tx: cx + Math.cos(a) * r, ty: cy + Math.sin(a) * r, dur: 2.0, elapsed: Math.random() * 2.0 });
+    }
+    const hp = 8.0 / spd, hPhase = (t % hp) / hp;
+    const doHome = hPhase > 0.80, homeT = doHome ? (hPhase - 0.80) / 0.20 : 0;
+    targets.forEach((t_, i) => {
+      const sw = _swarmTargets[i];
+      if (doHome) {
+        t_.x = sw.tx + (t_.bx - sw.tx) * homeT; t_.y = sw.ty + (t_.by - sw.ty) * homeT;
+      } else {
+        sw.elapsed += dt;
+        if (sw.elapsed >= sw.dur) {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * amt * 2.5;
+          sw.tx = cx + Math.cos(a) * r; sw.ty = cy + Math.sin(a) * r;
+          sw.dur = (1.5 + Math.random() * 2.0) / spd; sw.elapsed = 0;
+        }
+        t_.x = sw.tx; t_.y = sw.ty;
+      }
+    });
+  } else if (pat === 15) {            // spiral (rotating pulsing ring)
+    const sr = Math.abs(Math.sin(t * spd * 0.55)) * amt * 3.0;
+    const sTheta = t * spd * tau * 1.2;
+    targets.forEach((t_, i) => {
+      const a = sTheta + (i / Math.max(n, 1)) * tau;
+      t_.x = cx + Math.cos(a) * sr; t_.y = cy + Math.sin(a) * sr;
+    });
+  }
+
+  return targets;
+}
+
+// Apply interaction forces between blob pairs (attract / repel / swirl)
+function _applyInteractionForces(n, dt) {
+  const attr = _R.blobAttract || 0, rep = _R.blobRepel || 0, sw = _R.blobSwirl || 0;
+  if (attr < 0.01 && rep < 0.01 && sw < 0.01) return;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const a = _blobStates[i], b = _blobStates[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.sqrt(dx * dx + dy * dy) + 0.0001;
+      const nx = dx / d, ny = dy / d;
+      // Attract: soft falloff so force doesn't span the full canvas
+      // Strongest at close/medium range, fades beyond ~40% canvas width
+      if (attr > 0.01) {
+        const falloff = 1.0 / (1.0 + d * d * 6.0);
+        const f = attr * falloff * 0.55 * dt;
+        a.vx += nx*f; a.vy += ny*f; b.vx -= nx*f; b.vy -= ny*f;
+      }
+      // Repel: inverse-distance (strong up close, fades quickly) — unchanged
+      if (rep > 0.01) {
+        const f = rep * 0.02 / (d + 0.01) * dt;
+        a.vx -= nx*f; a.vy -= ny*f; b.vx += nx*f; b.vy += ny*f;
+      }
+      // Swirl: perpendicular tangent force — add own distance scaling
+      if (sw > 0.01) {
+        const falloff = 1.0 / (1.0 + d * d * 4.0);
+        const tx = -ny, ty = nx, f = sw * falloff * 0.35 * dt;
+        a.vx += tx*f; a.vy += ty*f; b.vx -= tx*f; b.vy -= ty*f;
+      }
+    }
+  }
+}
+
+// Boids-style velocity alignment.
+// Normal mode: nudge all blob velocities toward the group average — makes the
+// whole formation drift/flow as one coherent unit.
+// Snake mode: each blob aligns toward the velocity of the blob ahead of it —
+// makes the chain flow smoothly around curves instead of snapping.
+function _applyAlignmentForce(n, dt, snakeActive) {
+  const align = _R.alignment || 0;
+  if (align < 0.01 || n < 2) return;
+  if (snakeActive) {
+    // Chain alignment: follower steers toward leader's velocity
+    for (let i = 1; i < n; i++) {
+      const leader = _blobStates[i - 1], follower = _blobStates[i];
+      follower.vx += (leader.vx - follower.vx) * align * 1.8 * dt;
+      follower.vy += (leader.vy - follower.vy) * align * 1.8 * dt;
+    }
+  } else {
+    // Flock alignment: steer toward average group velocity
+    let avgVx = 0, avgVy = 0;
+    for (let i = 0; i < n; i++) { avgVx += _blobStates[i].vx; avgVy += _blobStates[i].vy; }
+    avgVx /= n; avgVy /= n;
+    const k = align * 2.5 * dt;
+    for (let i = 0; i < n; i++) {
+      _blobStates[i].vx += (avgVx - _blobStates[i].vx) * k;
+      _blobStates[i].vy += (avgVy - _blobStates[i].vy) * k;
+    }
+  }
+}
+
+// Smooth gravitational pull toward canvas center (cx, cy).
+// Progressive spring: gentle inside normal operating range, increasingly
+// strong as blobs drift further — no hard boundary snap.
+// Dead zone automatically covers the group motion radius so Center Pull
+// never fights the Group Pattern or Follow snake path.
+function _applyCenterPull(n, cx, cy, dt) {
+  const pull = _R.centerPull || 0;
+  if (pull < 0.01) return;
+  // Dead zone = max extent of normal group travel + blob spread + base radius
+  const groupReach  = (_R.groupAmount || 0) * 0.38;
+  const deadR = Math.max(0.01, groupReach + _R.spread * 2.0 + _R.baseRadius);
+  for (let i = 0; i < n; i++) {
+    const bs = _blobStates[i];
+    const dx = cx - bs.x, dy = cy - bs.y;
+    const d = Math.sqrt(dx * dx + dy * dy) + 1e-7;
+    const excess = Math.max(0, d - deadR);
+    if (excess < 1e-6) continue;
+    // Progressive: linear + quadratic blend so pull grows urgently when very far out
+    const f = pull * excess * (1.0 + excess * 2.5) * 0.22 * dt;
+    bs.vx += (dx / d) * f;
+    bs.vy += (dy / d) * f;
+  }
+}
+
+// Particle system — spawns tiny metaball-like dots from blob edges
+function _tickParticles(blobs, n, dt) {
+  const rate = _R.particleCount || 0;
+  if (rate < 0.1 && _particles.length === 0) { _pCtx.clearRect(0, 0, 256, 256); return; }
+
+  // Spawn
+  if (rate > 0.1) {
+    _pTimer += dt;
+    const interval = 1.0 / (rate * 2);
+    while (_pTimer >= interval && _particles.length < 40) {
+      _pTimer -= interval;
+      const blob = blobs[Math.floor(Math.random() * blobs.length)];
+      const angle = Math.random() * Math.PI * 2;
+      const spawnDist = blob.r * 1.1 * (_R.particleSpread || 1.0);
+      const spd = (0.03 + Math.random() * 0.12) * (_R.particleSpeed || 1.0);
+      const life = 0.4 + Math.random() * 0.8 * (_R.particleLife || 1.0);
+      _particles.push({
+        x: blob.x + Math.cos(angle) * spawnDist,
+        y: blob.y + Math.sin(angle) * spawnDist,
+        vx: Math.cos(angle) * spd, vy: Math.sin(angle) * spd,
+        r: 0.006 + Math.random() * 0.016,
+        life, maxLife: life,
+      });
+    }
+  }
+
+  // Update + draw
+  const pull_m = _R.particlePull || 1.0, visc = _R.viscosity || 0.5;
+  const spd_m = _R.particleSpeed || 1.0, spr_m = _R.particleSpread || 1.0;
+
+  _pCtx.clearRect(0, 0, 256, 256);
+  for (let pi = _particles.length - 1; pi >= 0; pi--) {
+    const p = _particles[pi];
+    p.life -= dt;
+    if (p.life <= 0) { _particles.splice(pi, 1); continue; }
+
+    p.x += p.vx * dt * spd_m;
+    p.y += p.vy * dt * spd_m;
+
+    // Pull toward nearest blob (magnetic, grows with age)
+    let nearDist = Infinity, pullX = 0, pullY = 0;
+    for (const b of blobs) {
+      const ddx = b.x - p.x, ddy = b.y - p.y;
+      const dd = Math.sqrt(ddx * ddx + ddy * ddy) + 1e-7;
+      if (dd < nearDist) { nearDist = dd; pullX = ddx / dd; pullY = ddy / dd; }
+    }
+    const lifeFrac = Math.max(0, p.life / p.maxLife);
+    const pullForce = ((1 - lifeFrac) * (0.3 + visc * 1.2) * pull_m + 0.05 * pull_m) / Math.max(0.3, spr_m);
+    p.vx += pullX * pullForce * dt * 2.5;
+    p.vy += pullY * pullForce * dt * 2.5;
+
+    // Gravity (downward = decrease y in WebGL coords)
+    p.vy -= (_R.gravity || 0.12) * 0.1 * dt;
+
+    // Damping + cap
+    const damp = Math.max(0.85, 0.98 - visc * 0.04);
+    p.vx *= damp; p.vy *= damp;
+    const maxS = 0.8 * spd_m, spd2 = p.vx*p.vx + p.vy*p.vy;
+    if (spd2 > maxS * maxS) { const s = Math.sqrt(spd2); p.vx = p.vx/s*maxS; p.vy = p.vy/s*maxS; }
+
+    // Draw (convert WebGL y-up to canvas y-down)
+    const pr = Math.max(1, p.r * 256 * lifeFrac);
+    const alpha = (lifeFrac * 0.85).toFixed(2);
+    _pCtx.beginPath();
+    _pCtx.arc(p.x * 256, (1 - p.y) * 256, pr, 0, Math.PI * 2);
+    _pCtx.fillStyle = `rgba(210,215,230,${alpha})`;
+    _pCtx.fill();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// HSL → linear RGB conversion (passed to WebGL shader as u_blobColor)
+// h: 0–360, s: 0–1, l: 0–1  →  [r, g, b] each 0–1
+// ---------------------------------------------------------------------------
+function _hslToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+  const m = l - c / 2;
+  let r = 0, g = 0, b = 0;
+  if      (h < 60)  { r = c; g = x; b = 0; }
+  else if (h < 120) { r = x; g = c; b = 0; }
+  else if (h < 180) { r = 0; g = c; b = x; }
+  else if (h < 240) { r = 0; g = x; b = c; }
+  else if (h < 300) { r = x; g = 0; b = c; }
+  else              { r = c; g = 0; b = x; }
+  return [r + m, g + m, b + m];
+}
+
+// ---------------------------------------------------------------------------
+// Auto-Morph Playlist engine
+// ---------------------------------------------------------------------------
+let _autoMorph = {
+  active: false,
+  playlist: [],        // ordered array of preset names
+  currentIdx: 0,
+  phase: 'hold',       // 'hold' | 'transition'
+  phaseTimer: 0,
+  transitionDur: 8,
+  holdDur: 12,
+  shuffle: false,
+  fromParams: null,
+  toParams: null,
+};
+
+function _buildAutoMorphPlaylist() {
+  const names = Object.keys(_presets);
+  if (_autoMorph.shuffle) {
+    // Fisher-Yates shuffle
+    for (let i = names.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [names[i], names[j]] = [names[j], names[i]];
+    }
+  }
+  _autoMorph.playlist = names;
+}
+
+function _toggleAutoMorph() {
+  const btn = document.getElementById('am-play');
+  if (_autoMorph.active) {
+    // Stop
+    _autoMorph.active = false;
+    if (btn) { btn.textContent = '▶ Play'; btn.classList.remove('active'); }
+    _updateAutoMorphStatus('');
+    return;
+  }
+  // Start — build playlist from currently saved presets
+  _buildAutoMorphPlaylist();
+  if (_autoMorph.playlist.length < 2) {
+    _updateAutoMorphStatus('⚠ Need at least 2 saved presets');
+    return;
+  }
+  _autoMorph.active = true;
+  _autoMorph.currentIdx = 0;
+  _autoMorph.phase = 'hold';
+  _autoMorph.phaseTimer = 0;
+  _autoMorph.fromParams = getCurrentParams();
+  _autoMorph.toParams = null;
+  if (btn) { btn.textContent = '⏸ Pause'; btn.classList.add('active'); }
+  _updateAutoMorphStatus('Holding — ' + (_autoMorph.playlist[0] || ''));
+}
+
+function _skipAutoMorph() {
+  if (!_autoMorph.active || _autoMorph.playlist.length < 2) return;
+  // Force advance to next transition immediately
+  _autoMorph.fromParams = getCurrentParams();
+  const nextIdx = _autoMorph.shuffle
+    ? Math.floor(Math.random() * _autoMorph.playlist.length)
+    : (_autoMorph.currentIdx + 1) % _autoMorph.playlist.length;
+  _autoMorph.currentIdx = nextIdx;
+  _autoMorph.toParams = _presets[_autoMorph.playlist[nextIdx]];
+  _autoMorph.phase = 'transition';
+  _autoMorph.phaseTimer = 0;
+  _updateAutoMorphStatus('→ ' + (_autoMorph.playlist[nextIdx] || ''));
+}
+
+function _updateAutoMorphStatus(msg) {
+  const el = document.getElementById('am-status');
+  if (el) el.textContent = msg;
+}
+
+function _tickAutoMorph(dt) {
+  if (!_autoMorph.active || _autoMorph.playlist.length < 2) return;
+  _autoMorph.phaseTimer += dt;
+
+  if (_autoMorph.phase === 'hold') {
+    const remaining = Math.max(0, _autoMorph.holdDur - _autoMorph.phaseTimer);
+    _updateAutoMorphStatus('Hold ' + (_autoMorph.playlist[_autoMorph.currentIdx] || '') + ' — ' + remaining.toFixed(0) + 's');
+
+    if (_autoMorph.phaseTimer >= _autoMorph.holdDur) {
+      // Start transition to next preset
+      _autoMorph.fromParams = getCurrentParams();
+      const nextIdx = _autoMorph.shuffle
+        ? Math.floor(Math.random() * _autoMorph.playlist.length)
+        : (_autoMorph.currentIdx + 1) % _autoMorph.playlist.length;
+      _autoMorph.currentIdx = nextIdx;
+      _autoMorph.toParams = _presets[_autoMorph.playlist[nextIdx]];
+      _autoMorph.phase = 'transition';
+      _autoMorph.phaseTimer = 0;
+    }
+  } else {
+    // Transition phase — smoothstep interpolation
+    const t = Math.min(_autoMorph.phaseTimer / _autoMorph.transitionDur, 1);
+    const eased = t * t * (3 - 2 * t); // smoothstep
+
+    // Interpolate all slider params
+    const blended = {};
+    SLIDER_GROUPS.forEach(g => g.sliders.forEach(s => {
+      const a = (_autoMorph.fromParams || {})[s.label] ?? s.def;
+      const b = (_autoMorph.toParams || {})[s.label] ?? s.def;
+      blended[s.label] = a + (b - a) * eased;
+    }));
+    applyParams(blended);
+
+    const pctDone = Math.round(t * 100);
+    _updateAutoMorphStatus('→ ' + (_autoMorph.playlist[_autoMorph.currentIdx] || '') + ' ' + pctDone + '%');
+
+    if (t >= 1) {
+      _autoMorph.phase = 'hold';
+      _autoMorph.phaseTimer = 0;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// WebGL preview render loop
+// ---------------------------------------------------------------------------
+const _canvas = document.getElementById('preview-canvas');
+BlobWebGL.init(_canvas);
+
+function renderFrame(ts) {
+  requestAnimationFrame(renderFrame);
+  if (_lastTs === null) _lastTs = ts;
+  const dt = Math.min((ts - _lastTs) / 1000, 0.05);
+  _lastTs = ts;
+  _blobTime += dt * _speedScale;
+
+  // ── Auto-Morph playlist tick ──────────────────────────────────────────────
+  _tickAutoMorph(dt);
+
+  const cx = 0.5, cy = _R.centerY || 0.5;
+
+  // ── Breathing oscillator (40% inhale / 60% exhale — matches Python) ───────
+  const breathPhase = (_blobTime * _R.breathSpeed) % 1.0;
+  const breathEnvelope = breathPhase < 0.4
+    ? Math.sin(breathPhase / 0.4 * Math.PI)
+    : Math.sin((1 - (breathPhase - 0.4) / 0.6) * Math.PI);
+
+  // ── Variable / deep breath — slow big inhale → brief hold → long exhale ───
+  // Triggered every 1/varBreathFreq seconds. 7-second cycle:
+  //   0→2s  inhale (rise 0→1), 2→3s hold, 3→7s long exhale (fall 1→0).
+  // deepMod ∈ [0,1] scales the extra depth on top of normal breathing.
+  let deepMod = 0;
+  const vbFreq = _R.varBreathFreq || 0;
+  if (vbFreq > 0.001) {
+    _deepBreathTimer += dt;
+    if (_deepBreathPhase < 0 && _deepBreathTimer >= 1.0 / vbFreq) {
+      _deepBreathTimer = 0;
+      _deepBreathPhase = 0;
+    }
+    if (_deepBreathPhase >= 0) {
+      _deepBreathPhase += dt / 7.0;
+      if (_deepBreathPhase >= 1.0) {
+        _deepBreathPhase = -1;
+      } else if (_deepBreathPhase < 2 / 7) {           // inhale 0→1
+        deepMod = Math.sin(_deepBreathPhase / (2 / 7) * Math.PI * 0.5);
+      } else if (_deepBreathPhase < 3 / 7) {           // hold at 1
+        deepMod = 1.0;
+      } else {                                          // long exhale 1→0
+        deepMod = Math.cos((_deepBreathPhase - 3 / 7) / (4 / 7) * Math.PI * 0.5);
+      }
+    }
+  }
+
+  // Audio amplitude boosts breath scale for reactive feel when mic is active
+  const audioBoost = _audioActive ? _audioAmplitude * (_R.breathAmt + 0.3) : 0;
+  // ── Pulse / Heartbeat ─────────────────────────────────────────────────────
+  let pulseMod = 0;
+  if (_R.pulseAmount > 0.001) {
+    let pRate = _R.pulseRate;
+    // Sync to breath rate if requested
+    if (_R.pulseSync > 0 && _R.breathSpeed > 0.01) {
+      const syncedRate = _R.breathSpeed * Math.max(1, Math.round(pRate / _R.breathSpeed));
+      pRate = pRate * (1 - _R.pulseSync) + syncedRate * _R.pulseSync;
+    }
+    const pulseT = _blobTime * pRate * Math.PI * 2;
+    // Blend sine ↔ heartbeat shape (sharp double-peak)
+    const sine = Math.sin(pulseT);
+    const beat = Math.pow(Math.abs(Math.sin(pulseT)), 1 + _R.pulseDecay * 4) * Math.sign(Math.sin(pulseT));
+    const pulse = sine * (1 - _R.pulseShape) + beat * _R.pulseShape;
+    pulseMod = Math.max(0, pulse) * _R.pulseAmount;
+  }
+
+  const breathScale = 1.0
+    + _R.breathAmt * breathEnvelope
+    + _R.breathAmt * ((_R.varBreathDepth || 2.5) - 1.0) * deepMod
+    + audioBoost
+    + pulseMod;
+
+  const hasServer = _serverBlobs && performance.now() < _serverBlobsExpiry && _serverBlobs.length > 0;
+  const n = hasServer ? _serverBlobs.length : Math.max(1, Math.round(_R.nBlobs));
+  const blobs = [];
+
+  if (hasServer) {
+    _serverBlobs.forEach(b => blobs.push({ x: b.x, y: b.y, r: b.r }));
+  } else {
+    // ── Re-init / transition blob states ─────────────────────────────────────
+    const curFormation = Math.round(_R.formation);
+    const curPattern   = Math.round(_R.pattern);
+
+    if (n !== _prevN) {
+      // Blob count changed — must create/destroy blob state entries
+      _initBlobStates(n, _R.formation, _R.spread, cx, cy);
+      _prevN = n; _prevFormation = curFormation;
+    } else if (curFormation !== _prevFormation) {
+      // Formation type changed — DON'T teleport blobs; let the spring pull them
+      // smoothly into the new formation. Only reset per-pattern state that
+      // depends on formation geometry (lava heat, scatter angles, swarm targets).
+      _lavaHeat      = _blobStates.map(() => Math.random() * 0.3);
+      _scatterAngles = _blobStates.map((_, i) => i * Math.PI * 2 * 0.618033988);
+      _swarmTargets  = _blobStates.map(bs => ({ tx: bs.x, ty: bs.y, dur: 2.0, elapsed: Math.random() * 2.0 }));
+      _wanderTimer = 0; _wanderTX = 0; _wanderTY = 0;
+      _smoothedTargets = null;
+      _prevFormation = curFormation;
+    }
+
+    if (curPattern !== _prevPattern) {
+      // Pattern changed — reset all pattern-specific simulation state
+      _wanderTimer = 0; _wanderTX = 0; _wanderTY = 0;
+      _lavaHeat      = _blobStates.map(() => Math.random() * 0.3);
+      _scatterAngles = _blobStates.map((_, i) => i * Math.PI * 2 * 0.618033988);
+      _swarmTargets  = _blobStates.map(bs => ({ tx: bs.x, ty: bs.y, dur: 2.0, elapsed: Math.random() * 2.0 }));
+      _smoothedTargets = null;
+      _prevPattern = curPattern;
+    }
+
+    // ── Target computation: march / snake / phase-spread / normal ────────────
+    const followDelay  = _R.followDelay  || 0;
+    const phaseSpread  = _R.phaseSpread  || 0;
+    const groupActive  = Math.round(_R.groupPattern || 0) > 0;
+    const marchActive  = Math.round(_R.marchMode || 0) === 1 && groupActive;
+    const snakeActive  = !marchActive && followDelay > 0.001 && groupActive;
+    const spreadActive = phaseSpread > 0.001 && groupActive && !snakeActive && !marchActive;
+    // Period ≈ one full path cycle in seconds (rough estimate for phase offset scaling)
+    const _period = 2.0 / Math.max(0.02, _R.patternSpeed || 0.3);
+
+    let targets;
+    if (marchActive) {
+      // Uniform march: all blobs form a column along the instantaneous path tangent.
+      // Blob 0 is at the live group-center; each subsequent blob trails directly
+      // behind it at equal spatial spacing — all move the same direction, same speed.
+      // Springs give each blob its own organic bounce/lag so the column feels alive.
+      const gc    = _computeGroupCenter(_blobTime, cx, cy);
+      const gcFwd = _computeGroupCenter(_blobTime + 0.02, cx, cy);
+      let tdx = gcFwd.x - gc.x, tdy = gcFwd.y - gc.y;
+      const tlen = Math.hypot(tdx, tdy);
+      if (tlen > 1e-9) { tdx /= tlen; tdy /= tlen; }
+      const sp = Math.max(0.005, _R.marchSpacing || 0.06);
+      targets = Array.from({ length: n }, (_, i) => ({
+        x: gc.x - tdx * i * sp,
+        y: gc.y - tdy * i * sp,
+      }));
+    } else if (snakeActive) {
+      // Follow-the-leader: blob i traces the group path at t - i*delay.
+      targets = Array.from({ length: n }, (_, i) =>
+        _computeGroupCenter(_blobTime - i * followDelay, cx, cy)
+      );
+    } else if (spreadActive) {
+      // TD-style Phase Spread: distribute blobs at evenly-spaced points along the path.
+      // Each blob's group center is offset in time by i/(n-1) * spread * period.
+      // We compute formation+pattern targets ONCE (avoids O(n²) and stateful pattern
+      // side-effects like wander timer being incremented n times per frame), then
+      // shift each blob's target by its phase-offset group center delta.
+      const gc0 = _computeGroupCenter(_blobTime, cx, cy);
+      const rawTargets = _computeTargets(n, _blobTime, dt, gc0.x, gc0.y);
+      targets = Array.from({ length: n }, (_, i) => {
+        const tOff = n > 1 ? (i / (n - 1)) * phaseSpread * _period : 0;
+        const gci = _computeGroupCenter(_blobTime - tOff, cx, cy);
+        return {
+          x: rawTargets[i].x + (gci.x - gc0.x),
+          y: rawTargets[i].y + (gci.y - gc0.y),
+        };
+      });
+    } else {
+      // Normal mode: whole formation moves as a unit, each blob has its own pattern.
+      const gc = _computeGroupCenter(_blobTime, cx, cy);
+      targets = _computeTargets(n, _blobTime, dt, gc.x, gc.y);
+    }
+
+    // ── Path Smooth — IIR lag filter on targets (TD-style Lag CHOP) ──────────
+    // Smoothes sharp path corners and creates a gliding, elastic feel.
+    // High Path Smooth = targets drift slowly toward raw position (loose tracking).
+    // Low / zero = targets snap immediately (precise tracking).
+    const ps = _R.pathSmooth || 0;
+    if (ps > 0.001) {
+      if (!_smoothedTargets || _smoothedTargets.length !== n) {
+        _smoothedTargets = targets.map(t => ({ x: t.x, y: t.y }));
+      }
+      const alpha = 1 - ps;
+      for (let i = 0; i < n; i++) {
+        _smoothedTargets[i].x += (targets[i].x - _smoothedTargets[i].x) * alpha;
+        _smoothedTargets[i].y += (targets[i].y - _smoothedTargets[i].y) * alpha;
+      }
+      targets = _smoothedTargets;
+    } else {
+      _smoothedTargets = null;
+    }
+
+    // ── Spring dynamics: move blobs toward targets ───────────────────────────
+    const mspd = Math.max(0.01, _R.moveSpeed || 0.2);
+    const k = mspd * (_R.springStiffness || 2.0) * 7.5;
+    const c = mspd * (_R.springDamping   || 1.5) * 3.0;
+
+    for (let i = 0; i < n; i++) {
+      const bs = _blobStates[i], tgt = targets[i];
+      [bs.x, bs.vx] = _springLerp(bs.x, tgt.x, bs.vx, dt, k, c);
+      [bs.y, bs.vy] = _springLerp(bs.y, tgt.y, bs.vy, dt, k, c);
+    }
+
+    // ── Pairwise interaction forces (attract / repel / swirl) ───────────────
+    _applyInteractionForces(n, dt);
+
+    // ── Alignment — boids-style velocity coordination ────────────────────────
+    _applyAlignmentForce(n, dt, snakeActive || marchActive);
+
+    // ── Center Pull — progressive gravitational spring toward (cx, cy) ───────
+    _applyCenterPull(n, cx, cy, dt);
+
+    // ── Noise jitter — velocity impulses (spring smooths them organically) ───
+    // Applied as velocity, not raw position, so the damped spring filters them.
+    // This prevents the "vibrating" look at higher values and keeps motion fluid.
+    for (let i = 0; i < n; i++) {
+      const bs = _blobStates[i];
+      bs.vx += Math.sin(_blobTime * _R.noiseSpeed + i * 2.73) * _R.noiseAmount * 10;
+      bs.vy += Math.cos(_blobTime * _R.noiseSpeed * 0.8 + i * 1.91) * _R.noiseAmount * 10;
+    }
+
+    // ── Speed Limit — cap maximum blob velocity (applied last, after all forces) ─
+    // Placing this after all force accumulation ensures the cap is a true ceiling —
+    // spring, pairwise forces, alignment, center pull, and noise are all bounded.
+    const vmax = _R.speedLimit || 3.0;
+    if (vmax < 7.9) {
+      for (let i = 0; i < n; i++) {
+        const bs = _blobStates[i];
+        const vmag = Math.hypot(bs.vx, bs.vy);
+        if (vmag > vmax) { const s = vmax / vmag; bs.vx *= s; bs.vy *= s; }
+      }
+    }
+
+    // ── Build blob array for WebGL ───────────────────────────────────────────
+    for (let i = 0; i < n; i++) {
+      const bs = _blobStates[i];
+      const r = _R.baseRadius * breathScale * (1 + Math.sin(_blobTime * 0.6 + i * 2.1) * 0.05);
+      blobs.push({ x: bs.x, y: bs.y, r });
+    }
+
+    // Center blob: fixed blob at canvas center (emulator side)
+    if (Math.round(_R.centerBlob) === 1) {
+      blobs.unshift({ x: cx, y: cy, r: _R.baseRadius * breathScale * 1.1 });
+    }
+  }
+
+  // ── CPU spike precomputation ─────────────────────────────────────────────
+  const spikes = [];
+  const sc = Math.round(_R.spikeCount);
+  for (let i = 0; i < sc; i++) {
+    const baseAngle = (i / sc) * Math.PI * 2;
+    const rotAngle  = baseAngle + _blobTime * _R.spikeSpeed * 0.4;
+    const rand      = _R.spikeRandomness;
+    const jitter    = Math.sin(_blobTime * 3.7 + i * 2.1) * rand * 0.9;
+    const lenMod    = 1.0 + Math.sin(_blobTime * _R.spikeSpeed + i * 1.4) * 0.3 * rand;
+    spikes.push({ dx: Math.cos(rotAngle + jitter), dy: Math.sin(rotAngle + jitter), len: _R.spikeLength * lenMod });
+  }
+
+  // ── Audio reactivity ─────────────────────────────────────────────────────
+  _tickAudio(dt);
+
+  // ── Particles ────────────────────────────────────────────────────────────
+  _tickParticles(blobs, n, dt);
+
+  // ── WebGL render ─────────────────────────────────────────────────────────
+  BlobWebGL.render({
+    time: _blobTime,
+    center: { x: cx, y: cy },
+    baseRadius: _R.baseRadius,
+    squish: { x: _R.squishX, y: _R.squishY },
+    threshold: _R.threshold,
+    breathScale,
+    blobs,
+    spikes,
+    spikeCount: spikes.length,
+    spikeLength: _R.spikeLength,
+    spikeSpeed: _R.spikeSpeed,
+    spikeRandomness: _R.spikeRandomness,
+    viscosity: _R.viscosity,
+    gravity: _R.gravity,
+    surfaceTension: _R.surfaceTension,
+    fluidity: _R.fluidity,
+    waveAmount: _R.waveAmount,
+    waveFreq: _R.waveFreq,
+    wavePhase: _blobTime * (_R.waveSpeed || 1.0) * 2.5,
+    zoom: _R.zoom,
+    glow: _R.glow,
+    turbulence: _R.turbulence,
+    pixelGrid: _R.pixelGrid,
+    ledGap: _R.ledGap,
+    color: _hslToRgb(_R.blobHue, _R.blobSat, _R.blobLight),
+  });
+}
+requestAnimationFrame(renderFrame);
+
+// ---------------------------------------------------------------------------
+// Particle toggle — quick on/off chip button
+// ---------------------------------------------------------------------------
+let _particleLastRate = 3.0; // restored when toggled back on
+function toggleParticles() {
+  const btn = document.getElementById('particle-btn');
+  const isOn = btn.classList.contains('active');
+  if (isOn) {
+    // Turn off — save current rate, set to 0
+    const el = _sliderEls['Particles'];
+    _particleLastRate = el ? parseFloat(el.input.value) || 3.0 : 3.0;
+    applyParams({ 'Particles': 0 });
+    _debouncedSend({ 'Particles': 0 });
+    btn.classList.remove('active');
+  } else {
+    // Turn on — restore last rate (or default)
+    const rate = Math.max(0.5, _particleLastRate);
+    applyParams({ 'Particles': rate });
+    _debouncedSend({ 'Particles': rate });
+    btn.classList.add('active');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Audio reactivity — Web Audio API mic → blob visual response
+// ---------------------------------------------------------------------------
+let _audioCtx = null, _analyser = null, _audioData = null, _audioActive = false;
+let _audioAmplitude = 0, _audioBass = 0, _audioMid = 0, _audioTreble = 0;
+let _audioStream = null;
+
+async function toggleAudio() {
+  const btn = document.getElementById('audio-btn');
+  if (_audioActive) {
+    _audioActive = false;
+    if (_audioStream) { _audioStream.getTracks().forEach(t => t.stop()); _audioStream = null; }
+    if (_audioCtx) { _audioCtx.close(); _audioCtx = null; }
+    _analyser = null; _audioData = null;
+    _audioAmplitude = _audioBass = _audioMid = _audioTreble = 0;
+    btn.classList.remove('active');
+    showToast('audio off', 1500);
+    return;
+  }
+  try {
+    _audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    _analyser = _audioCtx.createAnalyser();
+    _analyser.fftSize = 256;
+    _analyser.smoothingTimeConstant = 0.75;
+    _audioData = new Uint8Array(_analyser.frequencyBinCount); // 128 bins
+    const src = _audioCtx.createMediaStreamSource(_audioStream);
+    src.connect(_analyser);
+    _audioActive = true;
+    btn.classList.add('active');
+    showToast('audio on — mic active', 2000);
+  } catch (e) {
+    console.error('[audio] mic permission error:', e);
+    showToast('mic permission denied', 2500);
+  }
+}
+
+// Called each render frame — reads audio, sends to bridge, modulates local physics
+let _audioSendTimer = 0;
+function _tickAudio(dt) {
+  if (!_audioActive || !_analyser) return;
+  _analyser.getByteFrequencyData(_audioData);
+  const n = _audioData.length;
+  // Frequency bands (128 bins from ~0–22kHz at 44.1kHz sample rate)
+  const bassEnd   = Math.max(1, Math.floor(n * 0.03));   // ~0–660Hz
+  const midEnd    = Math.max(bassEnd + 1, Math.floor(n * 0.18)); // ~660–3960Hz
+  let sum = 0, bSum = 0, mSum = 0, tSum = 0;
+  for (let i = 0; i < n; i++) {
+    const v = _audioData[i] / 255;
+    sum += v;
+    if (i < bassEnd) bSum += v;
+    else if (i < midEnd) mSum += v;
+    else tSum += v;
+  }
+  _audioAmplitude = sum / n;
+  _audioBass      = bSum / bassEnd;
+  _audioMid       = mSum / (midEnd - bassEnd);
+  _audioTreble    = tSum / (n - midEnd);
+
+  // Send to bridge at ~20fps (not every frame)
+  _audioSendTimer += dt;
+  if (_audioSendTimer >= 0.05) {
+    send({ type: 'audio',
+      amplitude: +_audioAmplitude.toFixed(3),
+      bass:      +_audioBass.toFixed(3),
+      mid:       +_audioMid.toFixed(3),
+      treble:    +_audioTreble.toFixed(3),
+    });
+    _audioSendTimer = 0;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// State buttons
+// ---------------------------------------------------------------------------
+document.getElementById('state-row').addEventListener('click', (e) => {
+  const btn = e.target.closest('.state-btn');
+  if (!btn) return;
+  document.querySelectorAll('.state-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  send({ type: 'state', state: btn.dataset.state });
+  // Request current params back after state transition so sliders reflect new config
+  setTimeout(() => send({ type: 'get_state' }), 350);
+});
+
+// ---------------------------------------------------------------------------
+// Speed scale
+// ---------------------------------------------------------------------------
+const speedSlider = document.getElementById('speed-scale');
+const speedVal    = document.getElementById('speed-val');
+speedSlider.addEventListener('input', () => {
+  const v = parseFloat(speedSlider.value);
+  speedVal.textContent = v.toFixed(2) + '×';
+  _speedScale = v;                             // apply to local WebGL preview
+  send({ type: 'speed_scale', value: v });
+});
+
+// ---------------------------------------------------------------------------
+// Keyboard shortcuts
+// ---------------------------------------------------------------------------
+document.addEventListener('keydown', e => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (!mod) return;
+  if (!e.shiftKey && e.key === 'z') { e.preventDefault(); undo(); }
+  if (e.key === 'y' || (e.shiftKey && e.key === 'z')) { e.preventDefault(); redo(); }
+});
+
+// ---------------------------------------------------------------------------
+// Init
+// ---------------------------------------------------------------------------
+buildGroups();
+buildMorphPanel();
+
+// Sync _R with slider defaults so the WebGL preview matches sliders on first load
+SLIDER_GROUPS.forEach(g => g.sliders.forEach(s => applyParams({ [s.label]: s.def })));
+
+// Initialize blob spring states with default formation
+_initBlobStates(Math.round(_R.nBlobs), _R.formation, _R.spread, 0.5, _R.centerY);
+_prevN = Math.round(_R.nBlobs);
+_prevFormation = Math.round(_R.formation);
+_prevPattern = Math.round(_R.pattern);
+
+// Load presets from server (async — populates preset strip)
+loadPresets();
+
+// Wire up inline preset save row
+_initSaveInline();
+
+// Wire up preset import file input
+document.getElementById('preset-import-input').addEventListener('change', _handlePresetImport);
+
+// Seed initial undo history with the default param state
+_historyPush();
+
+connect();
+</script>
+</body>
+</html>
